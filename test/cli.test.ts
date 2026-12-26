@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -31,4 +32,17 @@ test('the report always says how much was explored', () => {
   assert.equal(json.complete, true);
   assert.equal(json.rules[0].shortest, 'give-to-ben:do:1=lost-reply');
   assert.ok(json.rules[0].fixes.length);
+});
+
+test('the output shown in the README is the real output', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const shown = /```\n(Wallet transfer\n[\s\S]*?)```/.exec(readme)![1]!;
+  assert.equal(cli(['check', 'samples/wallet.yaml', '--fixes']).stdout, shown);
+});
+
+test('replay takes standard input and --json', () => {
+  const saga = readFileSync(new URL('../samples/wallet.yaml', import.meta.url), 'utf8');
+  const r = cli(['replay', '-', '--json', '--plan', 'give-to-ben:do:1=lost-reply'], saga);
+  assert.equal(r.status, 1);
+  assert.deepEqual(JSON.parse(r.stdout).broken, ['no-money-made-or-lost']);
 });

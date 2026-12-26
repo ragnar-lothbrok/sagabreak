@@ -36,13 +36,30 @@ Explored 1,084 runs: every combination of up to 3 failures.
 BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
         shortest: give-to-ben: answer lost
         ends with: asha.balance is 100, ben.balance is 50
-        ...
+        broke in 457 runs. Replay: --plan "give-to-ben:do:1=lost-reply"
+        fix (retry): Keep retrying give-to-ben until it answers. This rule then held within the same limits.
+        fix (outbox): Send the answer of give-to-ben through an outbox. This rule then breaks another way: give-to-ben: arrives after the next message.
+BROKEN  never-stuck: saga.outcome != stuck
+        shortest: give-to-ben: refused, then undo take-from-asha: service down on every try
+        ends with: saga.outcome is stuck
+        broke in 50 runs. Replay: --plan "give-to-ben:do:1=reject,take-from-asha:undo:1=outage"
+        fix (retry): Replay the dead-letter queue. This rule then held within the same limits.
+
+2 rules of 2 can break.
 ```
 
 `check` takes `--max-faults`, `--max-runs`, `--fixes`, `--json` and `--strict`. To see one run message by message:
 
 ```bash
 node dist/cli.js replay samples/wallet.yaml --plan "give-to-ben:do:1=lost-reply"
+```
+
+`replay` also exits with 1 when a rule is broken in that run, and `--json` prints the final state and every message as JSON.
+
+Use `-` as the file to read the saga from standard input. This works for both commands:
+
+```bash
+node dist/cli.js check - < samples/wallet.yaml
 ```
 
 ## Check a design in CI
@@ -64,17 +81,17 @@ jobs:
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | No rule broke in the runs explored |
+| 0 | No rule broke in the runs explored, or in the run replayed |
 | 1 | At least one rule broke |
 | 2 | The file or the options are wrong |
-| 3 | With `--strict`: nothing broke, but the run limit stopped the search early |
+| 3 | `check --strict` only: nothing broke, but the run limit stopped the search early |
 
 ## File format
 
 YAML or JSON. Unknown keys are errors, so a typo cannot quietly turn a protection off.
 
 ```yaml
-name: Wallet transfer
+name: Wallet transfer         # optional
 
 services:                     # each service and the data it owns
   asha: { balance: 100 }      # numbers, words, true or false
@@ -86,7 +103,7 @@ steps:                        # run in this order
   - id: take-from-asha
     service: asha
     do: balance -= 30         # =, += and -=; separate several with ;
-    undo: balance += 30       # leave out when there is no way back
+    undo: balance += 30       # leave out, or write none, when there is no way back
     idempotent: true
     undoIdempotent: true
     onTimeout: undo-too
@@ -123,7 +140,18 @@ Step settings:
 
 `deadLetters: replay` means that dead letters are sent again once the service is healthy. With `leave` they stay there and the saga ends as `stuck`.
 
-Rules can use `and`, `or`, `not`, `== != < > <= >=`, `+`, `-` and brackets. `saga.outcome` is `completed`, `rolled_back` or `stuck`.
+Rules can use `and`, `or`, `not`, `== != < > <= >=`, `+`, `-` and brackets. `saga.outcome` is `completed`, `rolled_back` or `stuck`. Because of that, `saga` cannot be the name of a service.
+
+Size limits:
+
+| What | Allowed |
+| --- | --- |
+| Steps | 1 to 20 |
+| Services | 1 to 12 |
+| Rules | 1 to 30 |
+| File length | 100,000 characters |
+| `maxFaults` | 0 to 6, default 3 |
+| `maxRuns` | 1 to 2,000,000, default 60,000. The page stops at 200,000. |
 
 `faults:` limits which failures are tried. The default is all of them:
 
