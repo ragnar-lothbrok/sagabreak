@@ -1,0 +1,45 @@
+# The same trip with the ticket bought last.
+name: Book a trip (fixed)
+
+services:
+  flights: { tickets: 0 }
+  hotels:  { rooms: 0 }
+  cars:    { booked: 0 }
+
+deadLetters: replay
+
+steps:
+  - id: book-hotel
+    service: hotels
+    do: rooms += 1
+    undo: rooms -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: book-car
+    service: cars
+    do: booked += 1
+    undo: booked -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: buy-ticket
+    service: flights
+    do: tickets += 1
+    idempotent: true
+    onTimeout: wait       # the one step with no way back, so never guess
+
+rules:
+  - id: ticket-means-hotel
+    when: flights.tickets > 0
+    then: hotels.rooms == 1
+  - id: ticket-means-car
+    when: flights.tickets > 0
+    then: cars.booked == 1
+  - id: no-hotel-without-ticket
+    when: hotels.rooms > 0
+    then: flights.tickets == 1
+  - id: never-stuck
+    then: saga.outcome != stuck

@@ -1,0 +1,181 @@
+# sagabreak
+
+Breaks a saga in every way it can, within limits you set, and shows which failures leave the data wrong.
+
+**[Open the page](https://ragnar-lothbrok.github.io/sagabreak/)**. Nothing to install, and nothing you type leaves your browser.
+
+## The problem
+
+A saga is one business transaction split into steps across services: reserve stock, charge the card, send the parcel. There is no shared database transaction, so when a step fails, the earlier ones are undone with compensations.
+
+The happy path is easy to draw. The trouble is in cases like these:
+
+- The card was charged, but the answer was lost. The orchestrator tries again and is told no. It releases the stock, and the customer has paid for nothing.
+- A request is held up, the saga gives up and undoes everything, and then the request arrives.
+- The refund itself keeps failing and ends up in a dead-letter queue that nobody reads.
+
+There are a few thousand such combinations even for a four-step saga. sagabreak runs them on a small model of your design and gives you the shortest one that breaks each of your rules.
+
+## Quick start
+
+On the page, pick a sample, press **Find failures**, choose a broken rule and step through it. Each suggested fix has already been tried. **Apply and run again** changes your saga and compares the results. **Copy link to this run** gives a link that replays the same run.
+
+On the command line you need Node 20 or newer:
+
+```bash
+git clone https://github.com/ragnar-lothbrok/sagabreak.git
+cd sagabreak
+npm ci
+node dist/cli.js check samples/wallet.yaml --fixes
+```
+
+```
+Wallet transfer
+Explored 1,084 runs: every combination of up to 3 failures.
+
+BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
+        shortest: give-to-ben: answer lost
+        ends with: asha.balance is 100, ben.balance is 50
+        ...
+```
+
+`check` takes `--max-faults`, `--max-runs`, `--fixes`, `--json` and `--strict`. To see one run message by message:
+
+```bash
+node dist/cli.js replay samples/wallet.yaml --plan "give-to-ben:do:1=lost-reply"
+```
+
+## Check a design in CI
+
+Keep the saga file next to your code and let the build fail when a rule can break:
+
+```yaml
+name: saga
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npx --yes github:ragnar-lothbrok/sagabreak#v0.1.0 check docs/order-saga.yaml --strict
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No rule broke in the runs explored |
+| 1 | At least one rule broke |
+| 2 | The file or the options are wrong |
+| 3 | With `--strict`: nothing broke, but the run limit stopped the search early |
+
+## File format
+
+YAML or JSON. Unknown keys are errors, so a typo cannot quietly turn a protection off.
+
+```yaml
+name: Wallet transfer
+
+services:                     # each service and the data it owns
+  asha: { balance: 100 }      # numbers, words, true or false
+  ben:  { balance: 20 }
+
+deadLetters: replay           # or leave (the default)
+
+steps:                        # run in this order
+  - id: take-from-asha
+    service: asha
+    do: balance -= 30         # =, += and -=; separate several with ;
+    undo: balance += 30       # leave out when there is no way back
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: give-to-ben
+    service: ben
+    do: balance += 30
+    idempotent: true
+    retries: 3
+    outbox: true
+    onTimeout: wait
+
+rules:                        # must hold when the saga has ended
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance == 120
+  - id: ben-paid-means-asha-charged
+    when: ben.balance > 20    # optional
+    then: asha.balance == 70
+
+limits: { maxFaults: 3, maxRuns: 60000 }   # optional
+```
+
+Step settings:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `idempotent` | `false` | The service remembers a key per step. A repeat changes nothing and gets the first answer again. |
+| `undoIdempotent` | `false` | The undo does nothing if there is no commit to undo. It also closes the key, so an idempotent step refuses a request that arrives after its undo. |
+| `retries` | `2` | Extra tries after no answer, 0 to 10. |
+| `undoRetries` | same as `retries` | The same for the undo. |
+| `canFail` | `true` | The service may refuse for a business reason, such as a declined card. |
+| `outbox` | `false` | The answer is saved in the same commit as the change, so a crash or a lost message only delays it. |
+| `onTimeout` | `assume-failed` | What to do when no try got an answer. `assume-failed` undoes the earlier steps only. `undo-too` also undoes this one. `wait` puts the message in the dead-letter queue and does not guess. |
+
+`deadLetters: replay` means that dead letters are sent again once the service is healthy. With `leave` they stay there and the saga ends as `stuck`.
+
+Rules can use `and`, `or`, `not`, `== != < > <= >=`, `+`, `-` and brackets. `saga.outcome` is `completed`, `rolled_back` or `stuck`.
+
+`faults:` limits which failures are tried. The default is all of them:
+
+| Failure | What happens |
+| --- | --- |
+| `reject` | The service refuses. Nothing is committed. |
+| `duplicate` | The message is delivered twice. |
+| `lost-reply` | The work is committed, but the answer never arrives. |
+| `crash-after-commit` | The service crashes after saving and before answering. To the orchestrator this looks the same as `lost-reply`. |
+| `crash-before-commit` | The service crashes before saving. |
+| `delay-short` | The message arrives just after the next one has been handled. |
+| `delay-long` | The message arrives after the saga has ended. |
+| `outage` | The service is down for this message on every try. |
+
+## How the search works
+
+A run is decided entirely by the saga and the list of failures. There is no clock and no randomness, so a replay always gives the same result. The search first runs the saga with no failure, then with every single failure, then every pair, and so on up to `maxFaults`. "Shortest" means the fewest failures, then the fewest messages handled.
+
+A fix is suggested only if it stops the sequence you are looking at. The whole search is then repeated with the fix in place, and the result says if the rule still breaks another way.
+
+The engine in `src/engine` has no page code in it. After a build it is a single file, `dist/engine.js`.
+
+## Limits
+
+**No failure found is not proof.** It means that no rule broke in the runs that were counted, on the model you wrote. If your real service behaves differently from the model, the result does not apply to it. Every result says how many runs were explored and whether the search stopped early.
+
+What the model leaves out in this version:
+
+- Several sagas running at once. Lost updates and dirty reads between sagas are not found.
+- Choreography. Only sagas with a central orchestrator are covered.
+- Orchestrator crashes. It is assumed to keep a durable log. Resending a step after a restart looks like `duplicate`.
+- Steps in parallel, branches and time limits measured in seconds.
+- Failures during a dead-letter replay. The replay is assumed to get an answer.
+- Every possible delay. A late message arrives at one of the two moments listed above.
+- Rules about the middle of a saga. Rules are checked at the end, after any late messages.
+
+An outbox answer is assumed to arrive before the orchestrator gives up.
+
+## Sources
+
+- Hector Garcia-Molina and Kenneth Salem, [Sagas](https://doi.org/10.1145/38713.38742), SIGMOD 1987: the saga and its compensating transactions.
+- Microsoft Azure Architecture Center, [Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga): orchestration, and why steps that cannot be undone belong after those that can. [Compensating Transaction](https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction): compensations can fail and should be safe to repeat.
+- Chris Richardson, microservices.io: [Saga](https://microservices.io/patterns/data/saga.html), [Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html), [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html).
+- Amazon SQS: [at-least-once delivery](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html) and [dead-letter queues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html).
+
+## Development
+
+```bash
+npm ci
+npm run typecheck
+npm test          # needs Node 24, which runs TypeScript directly
+npm run dev       # serves the page on http://127.0.0.1:5196
+```
+
+MIT licence.

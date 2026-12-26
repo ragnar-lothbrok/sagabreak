@@ -1,0 +1,50 @@
+{
+  "name": "sagabreak",
+  "version": "0.1.0",
+  "description": "Breaks a saga (a multi-step transaction across services) in every way it can, within limits you set, and shows which failures leave the data wrong.",
+  "license": "MIT",
+  "author": "Raghunandan Gupta",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ragnar-lothbrok/sagabreak.git"
+  },
+  "homepage": "https://ragnar-lothbrok.github.io/sagabreak/",
+  "keywords": [
+    "saga",
+    "microservices",
+    "distributed-transactions",
+    "fault-injection",
+    "idempotency",
+    "outbox"
+  ],
+  "private": true,
+  "type": "module",
+  "bin": {
+    "sagabreak": "dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/engine.js"
+  },
+  "files": [
+    "dist",
+    "samples"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepare": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "dev": "node build.mjs --serve"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

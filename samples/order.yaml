@@ -1,0 +1,44 @@
+# A shop order. Several things here are wrong on purpose.
+name: Ship an order
+
+services:
+  stock:    { reserved: 0 }
+  payments: { charged: 0 }
+  shipping: { parcels: 0 }
+  orders:   { status: NEW }
+
+steps:
+  - id: reserve-stock
+    service: stock
+    do: reserved += 1
+    undo: reserved -= 1
+
+  - id: charge-card
+    service: payments
+    do: charged += 40
+    undo: charged -= 40
+
+  - id: send-parcel
+    service: shipping
+    do: parcels += 1
+    # No undo: once the van has left, it has left.
+
+  - id: confirm-order
+    service: orders
+    do: status = CONFIRMED
+    canFail: false        # only updates our own record, so it never says no
+
+rules:
+  - id: paid-means-reserved
+    when: payments.charged > 0
+    then: stock.reserved == 1
+  - id: charged-once
+    then: payments.charged <= 40
+  - id: sent-means-paid
+    when: shipping.parcels > 0
+    then: payments.charged >= 40
+  - id: one-parcel
+    then: shipping.parcels <= 1
+  - id: no-stock-left-held
+    when: shipping.parcels == 0
+    then: stock.reserved == 0

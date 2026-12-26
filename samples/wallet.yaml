@@ -1,0 +1,28 @@
+# Asha sends 30 to Ben. The credit is tried once, and silence is taken as a no.
+name: Wallet transfer
+
+services:
+  asha: { balance: 100 }
+  ben:  { balance: 20 }
+
+steps:
+  - id: take-from-asha
+    service: asha
+    do: balance -= 30
+    undo: balance += 30
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: give-to-ben
+    service: ben
+    do: balance += 30
+    idempotent: true
+    retries: 0
+    onTimeout: assume-failed
+
+rules:
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance == 120
+  - id: never-stuck
+    then: saga.outcome != stuck

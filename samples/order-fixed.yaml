@@ -1,0 +1,55 @@
+# The same order with every repeat made safe and no guessing after a timeout.
+name: Ship an order (fixed)
+
+services:
+  stock:    { reserved: 0 }
+  payments: { charged: 0 }
+  shipping: { parcels: 0 }
+  orders:   { status: NEW }
+
+deadLetters: replay       # dead letters are sent again once the service is healthy
+
+steps:
+  - id: reserve-stock
+    service: stock
+    do: reserved += 1
+    undo: reserved -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: charge-card
+    service: payments
+    do: charged += 40
+    undo: charged -= 40
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: send-parcel
+    service: shipping
+    do: parcels += 1
+    idempotent: true
+    onTimeout: wait       # cannot be undone, so keep asking until it answers
+
+  - id: confirm-order
+    service: orders
+    do: status = CONFIRMED
+    canFail: false
+    idempotent: true
+    onTimeout: wait
+
+rules:
+  - id: paid-means-reserved
+    when: payments.charged > 0
+    then: stock.reserved == 1
+  - id: charged-once
+    then: payments.charged <= 40
+  - id: sent-means-paid
+    when: shipping.parcels > 0
+    then: payments.charged >= 40
+  - id: one-parcel
+    then: shipping.parcels <= 1
+  - id: no-stock-left-held
+    when: shipping.parcels == 0
+    then: stock.reserved == 0

@@ -1,0 +1,175 @@
+import { parseDocument, isSeq } from 'yaml';
+import { compile } from './expr.ts';
+import { FAULTS, SagaError, type Effect, type Fault, type OnTimeout, type Rule, type Saga, type State, type Step, type Value } from './types.ts';
+
+type Obj = Record<string, unknown>;
+const NAME = /^[A-Za-z]\w*$/;
+const ID = /^[A-Za-z][\w-]*$/;
+export const LIMITS = { steps: 20, services: 12, rules: 30, retries: 10, maxFaults: 6, maxRuns: 2_000_000 };
+export const DEFAULTS = { retries: 2, maxFaults: 3, maxRuns: 60_000 };
+
+const bad = (msg: string): never => { throw new SagaError(msg); };
+
+function obj(v: unknown, where: string, allowed?: string[]): Obj {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return bad(`${where} must be a set of "key: value" lines.`);
+  if (allowed) for (const k of Object.keys(v)) if (!allowed.includes(k)) bad(`${where} has an unknown key "${k}". Known keys: ${allowed.join(', ')}.`);
+  return v as Obj;
+}
+function list(v: unknown, where: string, max: number): unknown[] {
+  if (!Array.isArray(v) || !v.length) return bad(`${where} must be a list with at least one entry.`);
+  if (v.length > max) bad(`${where} has ${v.length} entries. The most allowed is ${max}.`);
+  return v;
+}
+function bool(v: unknown, dflt: boolean, where: string): boolean {
+  if (v === undefined) return dflt;
+  return typeof v === 'boolean' ? v : bad(`${where} must be true or false.`);
+}
+function whole(v: unknown, dflt: number, min: number, max: number, where: string): number {
+  if (v === undefined) return dflt;
+  return Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : bad(`${where} must be a whole number from ${min} to ${max}.`);
+}
+function oneOf<T extends string>(v: unknown, options: readonly T[], dflt: T, where: string): T {
+  if (v === undefined) return dflt;
+  return options.includes(v as T) ? v as T : bad(`${where} must be one of: ${options.join(', ')}.`);
+}
+function str(v: unknown, where: string): string {
+  return typeof v === 'string' && v.trim() ? v.trim() : bad(`${where} must be text.`);
+}
+
+function effects(v: unknown, service: string, initial: State, where: string): Effect[] {
+  return str(v, where).split(/[;\n]/).map((s) => s.trim()).filter(Boolean).map((part) => {
+    const m = /^([A-Za-z]\w*)\s*(\+=|-=|=)\s*(.+)$/.exec(part);
+    if (!m) return bad(`${where}: cannot read "${part}". Write it like "reserved += 1" or "status = PAID".`);
+    const key = `${service}.${m[1]}`;
+    const before = initial.get(key);
+    if (before === undefined) return bad(`${where}: service "${service}" has no field "${m[1]}".`);
+    const raw = m[3]!.trim();
+    let value: Value;
+    if (/^-?\d+(\.\d+)?$/.test(raw)) value = Number(raw);
+    else if (raw === 'true' || raw === 'false') value = raw === 'true';
+    else {
+      const s = /^(?:"([^"]*)"|'([^']*)'|([A-Za-z][\w-]*))$/.exec(raw);
+      if (!s) return bad(`${where}: "${raw}" must be a number, true, false or one word (use quotes for more).`);
+      value = s[1] ?? s[2] ?? s[3]!;
+    }
+    if (typeof value !== typeof before) bad(`${where}: "${m[1]}" starts as a ${typeof before}, so it cannot become a ${typeof value}.`);
+    const op = m[2] as Effect['op'];
+    if (op !== '=' && typeof value !== 'number') bad(`${where}: ${op} only works with numbers.`);
+    return { key, op, value };
+  });
+}
+
+/** Turns the YAML (or JSON) text into a checked saga, or throws a SagaError saying what to fix. */
+export function parseSaga(text: string): Saga {
+  if (text.length > 100_000) bad('The file is over 100,000 characters.');
+  const doc = parseDocument(text);
+  if (doc.errors.length) bad(`This is not valid YAML or JSON. ${doc.errors[0]!.message.split('\n')[0]}`);
+  let data: unknown;
+  try { data = doc.toJS(); } catch (e) { bad(`This YAML cannot be read. ${(e as Error).message}`); }
+  const root = obj(data, 'The file', ['name', 'services', 'steps', 'rules', 'deadLetters', 'faults', 'limits']);
+
+  const initial: State = new Map();
+  const svc = obj(root.services, 'services');
+  const services = Object.keys(svc);
+  if (!services.length || services.length > LIMITS.services) bad(`services must have 1 to ${LIMITS.services} entries.`);
+  for (const s of services) {
+    if (!NAME.test(s) || s === 'saga') bad(`"${s}" cannot be a service name. Use letters, digits and _, starting with a letter ("saga" is taken).`);
+    const fields = obj(svc[s], `services.${s}`);
+    for (const [f, v] of Object.entries(fields)) {
+      if (!NAME.test(f)) bad(`services.${s}: "${f}" cannot be a field name. Use letters, digits and _.`);
+      if (typeof v !== 'string' && typeof v !== 'boolean' && !(typeof v === 'number' && Number.isFinite(v))) bad(`services.${s}.${f} must be a number, text, true or false.`);
+      initial.set(`${s}.${f}`, v as Value);
+    }
+  }
+
+  const steps: Step[] = list(root.steps, 'steps', LIMITS.steps).map((raw, n) => {
+    const w = `Step ${n + 1}`;
+    const o = obj(raw, w, ['id', 'service', 'do', 'undo', 'idempotent', 'undoIdempotent', 'retries', 'undoRetries', 'canFail', 'outbox', 'onTimeout']);
+    const id = str(o.id, `${w}: id`);
+    if (!ID.test(id)) bad(`${w}: id "${id}" may only use letters, digits, _ and -.`);
+    const service = str(o.service, `${id}: service`);
+    if (!services.includes(service)) bad(`${id}: there is no service called "${service}".`);
+    const retries = whole(o.retries, DEFAULTS.retries, 0, LIMITS.retries, `${id}: retries`);
+    const step: Step = {
+      id, service,
+      effects: effects(o.do, service, initial, `${id}: do`),
+      undo: o.undo === undefined || o.undo === null || o.undo === 'none' ? null : effects(o.undo, service, initial, `${id}: undo`),
+      idempotent: bool(o.idempotent, false, `${id}: idempotent`),
+      undoIdempotent: bool(o.undoIdempotent, false, `${id}: undoIdempotent`),
+      retries,
+      undoRetries: whole(o.undoRetries, retries, 0, LIMITS.retries, `${id}: undoRetries`),
+      canFail: bool(o.canFail, true, `${id}: canFail`),
+      outbox: bool(o.outbox, false, `${id}: outbox`),
+      onTimeout: oneOf<OnTimeout>(o.onTimeout, ['assume-failed', 'undo-too', 'wait'], 'assume-failed', `${id}: onTimeout`),
+    };
+    if (step.onTimeout === 'undo-too' && !step.undo) bad(`${id}: onTimeout is undo-too, but the step has no undo.`);
+    return step;
+  });
+  if (new Set(steps.map((s) => s.id)).size !== steps.length) bad('Two steps have the same id.');
+
+  const rules: Rule[] = list(root.rules, 'rules', LIMITS.rules).map((raw, n) => {
+    const o = obj(raw, `Rule ${n + 1}`, ['id', 'when', 'then']);
+    const id = str(o.id, `Rule ${n + 1}: id`);
+    const then = compile(str(o.then, `${id}: then`), initial);
+    const when = o.when === undefined ? null : compile(str(o.when, `${id}: when`), initial);
+    return {
+      id,
+      text: when ? `when ${String(o.when).trim()}, then ${String(o.then).trim()}` : String(o.then).trim(),
+      reads: [...new Set([...(when?.reads ?? []), ...then.reads])],
+      holds: (s) => (when ? !when.test(s) : false) || then.test(s),
+    };
+  });
+  if (new Set(rules.map((r) => r.id)).size !== rules.length) bad('Two rules have the same id.');
+
+  const lim = root.limits === undefined ? {} : obj(root.limits, 'limits', ['maxFaults', 'maxRuns']);
+  const faults = root.faults === undefined ? [...FAULTS]
+    : list(root.faults, 'faults', FAULTS.length).map((f) => oneOf<Fault>(f, FAULTS, 'reject', 'faults: each entry'));
+  return {
+    name: root.name === undefined ? 'Untitled saga' : str(root.name, 'name'),
+    services, initial, steps, rules,
+    deadLetters: oneOf(root.deadLetters, ['leave', 'replay'] as const, 'leave', 'deadLetters'),
+    faults: FAULTS.filter((f) => faults.includes(f)),
+    maxFaults: whole(lim.maxFaults, DEFAULTS.maxFaults, 0, LIMITS.maxFaults, 'limits.maxFaults'),
+    maxRuns: whole(lim.maxRuns, DEFAULTS.maxRuns, 1, LIMITS.maxRuns, 'limits.maxRuns'),
+  };
+}
+
+export type Edit =
+  | { set: 'step'; step: string; key: 'idempotent' | 'undoIdempotent' | 'outbox' | 'retries' | 'onTimeout'; value: Value }
+  | { set: 'deadLetters'; value: 'replay' }
+  | { set: 'move'; step: string; after: string };
+
+/** Makes the edits in the text itself, so comments and layout survive. */
+export function editText(text: string, edits: Edit[]): string {
+  const doc = parseDocument(text);
+  for (const e of edits) {
+    if (e.set === 'deadLetters') { doc.set('deadLetters', e.value); continue; }
+    const seq = doc.get('steps');
+    if (!isSeq(seq)) return bad('steps must be a list.');
+    const at = (id: string) => {
+      const n = seq.items.findIndex((_, k) => String(doc.getIn(['steps', k, 'id'])) === id);
+      return n < 0 ? bad(`There is no step "${id}".`) : n;
+    };
+    if (e.set === 'step') doc.setIn(['steps', at(e.step), e.key], e.value);
+    else {
+      const [item] = seq.items.splice(at(e.step), 1);
+      seq.items.splice(at(e.after) + 1, 0, item);
+    }
+  }
+  return doc.toString({ lineWidth: 0 });
+}
+
+/** The same edits on a parsed saga. */
+export function editSaga(saga: Saga, edits: Edit[]): Saga {
+  const steps = saga.steps.map((s) => ({ ...s }));
+  const out = { ...saga, steps };
+  for (const e of edits) {
+    if (e.set === 'deadLetters') out.deadLetters = e.value;
+    else if (e.set === 'step') Object.assign(steps.find((s) => s.id === e.step)!, { [e.key]: e.value });
+    else {
+      const [item] = steps.splice(steps.findIndex((s) => s.id === e.step), 1);
+      steps.splice(steps.findIndex((s) => s.id === e.after) + 1, 0, item!);
+    }
+  }
+  return out;
+}

@@ -1,0 +1,31 @@
+# The same transfer. Once the money is taken, the credit is retried until it answers.
+name: Wallet transfer (fixed)
+
+services:
+  asha: { balance: 100 }
+  ben:  { balance: 20 }
+
+deadLetters: replay
+
+steps:
+  - id: take-from-asha
+    service: asha
+    do: balance -= 30
+    undo: balance += 30
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: give-to-ben
+    service: ben
+    do: balance += 30
+    idempotent: true
+    retries: 3
+    outbox: true
+    onTimeout: wait
+
+rules:
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance == 120
+  - id: never-stuck
+    then: saga.outcome != stuck

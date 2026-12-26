@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sagabreak: find the failures your saga does not survive</title>
+<meta name="description" content="Describe a saga, inject crashes, lost replies and duplicates, and see which failures leave the data wrong.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 16h9m8 0h9M12 9l8 14' stroke='%23c2371f' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>saga<span>break</span></h1>
+    <p>Describe a transaction that spans several services. This page breaks it in every way it can, within the limits you set, and shows which failures leave the data wrong.</p>
+  </div>
+  <a href="https://github.com/ragnar-lothbrok/sagabreak">Code and file format</a>
+</header>
+<main>
+  <section class="model" aria-labelledby="h-model">
+    <div class="row">
+      <h2 id="h-model">Your saga</h2>
+      <label class="inline">Start from <select id="sample"></select></label>
+    </div>
+    <textarea id="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Saga in YAML or JSON"></textarea>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div class="row run">
+      <label class="inline">Failures per run, up to <select id="max-faults"></select></label>
+      <label class="inline">Stop after <select id="max-runs"></select> runs</label>
+      <button id="find" class="main">Find failures</button>
+    </div>
+    <details>
+      <summary>What each setting means</summary>
+      <dl>
+        <dt>do, undo</dt><dd>What the step changes in its own service, and the compensation. Leave out undo when there is no way back.</dd>
+        <dt>idempotent</dt><dd>The service remembers a key, so a repeated request changes nothing.</dd>
+        <dt>undoIdempotent</dt><dd>The undo does nothing when there is nothing to undo, and closes the key so a late request is refused.</dd>
+        <dt>retries, undoRetries</dt><dd>Extra tries after no answer. The default is 2.</dd>
+        <dt>canFail</dt><dd>Whether the service may refuse for a business reason. The default is true.</dd>
+        <dt>outbox</dt><dd>The answer is saved with the change, so a crash or a lost message cannot swallow it.</dd>
+        <dt>onTimeout</dt><dd>When no try got an answer: assume-failed, undo-too, or wait (keep the message until it is answered).</dd>
+        <dt>deadLetters</dt><dd>leave, or replay once the service is healthy.</dd>
+      </dl>
+    </details>
+  </section>
+
+  <section class="results" aria-labelledby="h-results">
+    <h2 id="h-results">Rules</h2>
+    <p id="coverage" class="coverage" role="status"></p>
+    <div id="compare" hidden></div>
+    <ul id="rules"></ul>
+  </section>
+
+  <section class="play" aria-labelledby="h-play" id="play">
+    <div class="row">
+      <h2 id="h-play">Playback</h2>
+      <button id="copy">Copy link to this run</button>
+    </div>
+    <div id="plan" class="plan"></div>
+    <p id="verdict" class="verdict"></p>
+    <div class="controls">
+      <button id="first" aria-label="First message">|&lt;</button>
+      <button id="prev">Back</button>
+      <button id="toggle">Play</button>
+      <button id="next">Next</button>
+      <button id="last" aria-label="Last message">&gt;|</button>
+      <span id="position"></span>
+    </div>
+    <p id="now" class="now" aria-live="polite"></p>
+    <div id="state" class="state"></div>
+    <div id="diagram" class="diagram" tabindex="0" role="group" aria-label="Sequence diagram. Use the left and right arrow keys to move."></div>
+    <div id="fixes"></div>
+  </section>
+</main>
+<footer>
+  <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga at a time with one orchestrator that keeps its own log and does not crash. Nothing you type leaves your browser, though a copied link contains your saga.</p>
+  <p>Pattern sources: <a href="https://doi.org/10.1145/38713.38742">Garcia-Molina and Salem, Sagas (1987)</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/saga">Azure: Saga</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction">Azure: Compensating Transaction</a>, <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">Idempotent Consumer</a>, <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional Outbox</a>.</p>
+</footer>
+<script type="module" src="main.js"></script>
+</body>
+</html>
