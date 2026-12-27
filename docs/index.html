@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · sagabreak</title>
+<meta name="description" content="What sagabreak is, who it is for and how its parts fit together.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="index.html">saga<span>break</span></a>
+  <nav aria-label="Docs"><a href="index.html" aria-current="page">Overview</a> <a href="format.html">File format</a> <a href="cli.html">Command line</a> <a href="engine.html">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+</header>
+<main>
+<h1>Find the failures your saga does not survive</h1>
+<p class="lead">A saga is one business transaction split into steps across services, such as "reserve stock, charge the card, send the parcel". sagabreak runs a small model of your saga, breaks it in every way it can within limits you set, and shows which failures leave the data wrong.</p>
+<p><a href="../">Open the tool in your browser</a>. Nothing to install, and nothing you type leaves your browser.</p>
+
+<h2>Who it is for</h2>
+<p>People who design or review a flow that spans several services, and want to find the missing idempotency key or the wrongly ordered step while it is still a drawing. It is a design check. It does not test running services.</p>
+
+<h2>An example</h2>
+<p>Asha sends 30 to Ben. The saga takes the money from Asha, then gives it to Ben. The credit is tried once, and no answer is taken as a no.</p>
+<pre><code>Wallet transfer
+Explored 1,084 runs: every combination of up to 3 failures.
+
+BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
+        shortest: give-to-ben: answer lost
+        ends with: asha.balance is 100, ben.balance is 50</code></pre>
+<p>One lost answer is enough. Ben got the money, the orchestrator never heard about it, so it gave Asha her money back. The tool then suggests fixes, and tests each one before showing it.</p>
+
+<h2>What it does</h2>
+<ul class="cards">
+  <li><b>Reads your design</b>Services with their data, steps, compensations, retry limits and rules, in YAML or JSON.</li>
+  <li><b>Injects eight kinds of failure</b>Refusals, duplicates, lost answers, crashes before and after a commit, delays and outages.</li>
+  <li><b>Finds the shortest failure</b>For each rule, the fewest failures that break it.</li>
+  <li><b>Plays it back</b>One message at a time on a sequence diagram, with each service's data.</li>
+  <li><b>Suggests and tests fixes</b>Idempotency key, outbox, retry, undo after a timeout, or a new step order.</li>
+  <li><b>Replays from a link</b>The same saga and failures always give the same run.</li>
+  <li><b>Checks a design in a build</b>The command line exits with 1 when a rule can break.</li>
+  <li><b>Says what it covered</b>Every result states how many runs were explored.</li>
+</ul>
+
+<h2>How the parts fit</h2>
+<ol class="flow">
+  <li><b>Saga file</b><br>Your design, written once. See the <a href="format.html">file format</a>.</li>
+  <li><b>Engine</b><br>Simulates one run, searches all combinations, tests fixes. See the <a href="engine.html">engine module</a>.</li>
+  <li><b>Page</b><br>Playback and fixes <a href="../">in the browser</a>.</li>
+  <li><b>Command line</b><br>The same search for a terminal or a build. See the <a href="cli.html">command line</a>.</li>
+</ol>
+<p>The page and the command line share the engine, so they give the same answers. There is no server. The services, the queue and the failures are all simulated in memory.</p>
+
+<h2>What it cannot tell you</h2>
+<p class="note">No failure found is not proof. It means that no rule broke in the runs that were counted, on the model you wrote. If a real service behaves differently from the model, the result does not apply to it.</p>
+<p>This version leaves out several sagas running at once, choreography (sagas without a central orchestrator), orchestrator crashes, parallel steps, and rules about the middle of a saga. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
+
+<h2>Where the patterns come from</h2>
+<ul>
+  <li><a href="https://doi.org/10.1145/38713.38742">Garcia-Molina and Salem, Sagas (1987)</a>: the saga and its compensating transactions.</li>
+  <li>Azure Architecture Center: <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/saga">Saga</a> and <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction">Compensating Transaction</a>.</li>
+  <li>microservices.io: <a href="https://microservices.io/patterns/data/saga.html">Saga</a>, <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">Idempotent Consumer</a> and <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional Outbox</a>.</li>
+  <li>Amazon SQS: <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html">at-least-once delivery</a> and <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html">dead-letter queues</a>.</li>
+</ul>
+</main>
+<footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
+</body>
+</html>

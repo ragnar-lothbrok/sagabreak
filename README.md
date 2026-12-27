@@ -1,8 +1,23 @@
 # sagabreak
 
-Breaks a saga in every way it can, within limits you set, and shows which failures leave the data wrong.
+sagabreak is a simulator for sagas: business transactions that span several services, such as "reserve stock, charge the card, send the parcel". You describe the saga in a short YAML file. sagabreak then breaks it in every way it can, within limits you set, and shows which failures leave the data wrong.
+
+It is for people who design or review such a flow and want to find the missing idempotency key or the wrongly ordered step before the code is written. It is a design check: it runs a model of your saga, not your services.
 
 **[Open the page](https://ragnar-lothbrok.github.io/sagabreak/)**. Nothing to install, and nothing you type leaves your browser.
+
+More detail is in the [docs](https://ragnar-lothbrok.github.io/sagabreak/docs/) (source in [`docs/`](docs/)): the file format, the command line and the engine module.
+
+## What it does
+
+- Reads a saga from YAML or JSON: services with their data, steps, compensations, retry limits, and rules that must hold at the end.
+- Injects eight kinds of failure: refusals, duplicates, lost answers, crashes before and after a commit, short and long delays, and outages.
+- Tries every combination of failures up to a limit and reports the shortest one that breaks each rule.
+- Plays a run back one message at a time on a sequence diagram, with each service's data beside it.
+- Suggests a fix (idempotency key, outbox, retry, undo after a timeout, or a new step order), tests it, and shows the result before and after.
+- Gives a link that replays the same run.
+- Runs from the command line and exits with 1 when a rule can break, so a build can check a design.
+- Always says how many runs were explored and whether the search stopped early.
 
 ## The problem
 
@@ -20,7 +35,7 @@ There are a few thousand such combinations even for a four-step saga. sagabreak 
 
 On the page, pick a sample, press **Find failures**, choose a broken rule and step through it. Each suggested fix has already been tried. **Apply and run again** changes your saga and compares the results. **Copy link to this run** gives a link that replays the same run.
 
-On the command line you need Node 20 or newer:
+On the command line you need git, npm and Node 20 or newer. `npm ci` also builds the tool into `dist/`:
 
 ```bash
 git clone https://github.com/ragnar-lothbrok/sagabreak.git
@@ -172,7 +187,11 @@ A run is decided entirely by the saga and the list of failures. There is no cloc
 
 A fix is suggested only if it stops the sequence you are looking at. The whole search is then repeated with the fix in place, and the result says if the rule still breaks another way.
 
-The engine in `src/engine` has no page code in it. After a build it is a single file, `dist/engine.js`.
+The engine in `src/engine` has no page code in it. After a build it is a single file, `dist/engine.js`. Its functions are listed in the [engine reference](https://ragnar-lothbrok.github.io/sagabreak/docs/engine.html).
+
+## What is real and what is a model
+
+Nothing here talks to a real queue, database or payment service. The services, the orchestrator, the dead-letter queue and the failures are all simulated in memory. The samples use invented names and numbers. The page has no server side: the search runs in your browser.
 
 ## Limits
 
@@ -197,13 +216,32 @@ An outbox answer is assumed to arrive before the orchestrator gives up.
 - Chris Richardson, microservices.io: [Saga](https://microservices.io/patterns/data/saga.html), [Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html), [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html).
 - Amazon SQS: [at-least-once delivery](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html) and [dead-letter queues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html).
 
+## Project layout
+
+| Path | What is in it |
+| --- | --- |
+| `src/engine/` | The simulator, the search, the fix suggestions and the file format. No page or Node code. |
+| `src/cli.ts` | The command line. |
+| `src/web/` | The page: playback, sequence diagram and links. |
+| `samples/` | Three broken sagas and a fixed version of each. |
+| `test/` | Tests, run with Node's own test runner. |
+| `docs/` | The docs pages, plain HTML and CSS. The build copies them next to the page. |
+| `build.mjs` | Builds `dist/engine.js`, `dist/cli.js` and `dist/site/`. |
+
 ## Development
 
 ```bash
 npm ci
 npm run typecheck
-npm test          # needs Node 24, which runs TypeScript directly
-npm run dev       # serves the page on http://127.0.0.1:5196
+npm test
+npm run build
+npm run dev
 ```
 
-MIT licence.
+`npm test` needs Node 24, which runs TypeScript directly. `npm run dev` serves the page on port 5196 of your own machine, and the `PORT` variable changes the port. There is nothing else to configure.
+
+To change something, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

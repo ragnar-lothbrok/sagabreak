@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command line · sagabreak</title>
+<meta name="description" content="The sagabreak commands, options, exit codes and JSON output.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="index.html">saga<span>break</span></a>
+  <nav aria-label="Docs"><a href="index.html">Overview</a> <a href="format.html">File format</a> <a href="cli.html" aria-current="page">Command line</a> <a href="engine.html">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+</header>
+<main>
+<h1>Command line</h1>
+<p class="lead">The same search as the page, for a terminal or a build.</p>
+
+<h2>Install</h2>
+<p>You need git, npm and Node 20 or newer.</p>
+<pre><code>git clone https://github.com/ragnar-lothbrok/sagabreak.git
+cd sagabreak
+npm ci
+node dist/cli.js help</code></pre>
+<p>Or run a tagged version without cloning:</p>
+<pre><code>npx --yes github:ragnar-lothbrok/sagabreak#v0.1.0 check my-saga.yaml</code></pre>
+
+<h2>check</h2>
+<p>Explores the saga and lists, for each rule, the shortest sequence of failures that breaks it.</p>
+<pre><code>node dist/cli.js check samples/wallet.yaml --fixes</code></pre>
+<div class="scroll"><table>
+<tr><th>Option</th><th>Meaning</th></tr>
+<tr><td><code>--max-faults</code></td><td>The most failures in one run, 0 to 6. The default comes from the file, else 3.</td></tr>
+<tr><td><code>--max-runs</code></td><td>Stop after this many runs. The default comes from the file, else 60,000.</td></tr>
+<tr><td><code>--fixes</code></td><td>Also suggest fixes, and test each one with the same limits.</td></tr>
+<tr><td><code>--strict</code></td><td>Exit with 3 if the run limit stopped the search early.</td></tr>
+<tr><td><code>--json</code></td><td>Print the result as JSON.</td></tr>
+</table></div>
+
+<h2>replay</h2>
+<p>Shows one run, message by message.</p>
+<pre><code>node dist/cli.js replay samples/wallet.yaml --plan &quot;give-to-ben:do:1=lost-reply&quot;</code></pre>
+<div class="scroll"><table>
+<tr><th>Option</th><th>Meaning</th></tr>
+<tr><td><code>--plan</code></td><td>The failures to inject, separated by commas. Leave it out for a run with no failure.</td></tr>
+<tr><td><code>--json</code></td><td>Print the final state and every message as JSON.</td></tr>
+</table></div>
+<p>Each failure in a plan is written <code>step:action:try=failure</code>. The action is <code>do</code> or <code>undo</code>. The try starts at 1. So <code>charge-card:do:2=reject</code> means "the second try of charge-card is refused". The failure names are in the <a href="format.html#failures">file format</a>.</p>
+
+<h2>Reading from standard input</h2>
+<p>Use <code>-</code> as the file, with either command:</p>
+<pre><code>node dist/cli.js check - &lt; samples/wallet.yaml</code></pre>
+
+<h2>Exit codes</h2>
+<div class="scroll"><table>
+<tr><th>Code</th><th>Meaning</th></tr>
+<tr><td>0</td><td>No rule broke in the runs explored, or in the run replayed.</td></tr>
+<tr><td>1</td><td>At least one rule broke.</td></tr>
+<tr><td>2</td><td>The file or the options are wrong. The message says what to fix.</td></tr>
+<tr><td>3</td><td><code>check --strict</code> only: nothing broke, but the run limit stopped the search early.</td></tr>
+</table></div>
+
+<h2>In a build</h2>
+<pre><code>name: saga
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npx --yes github:ragnar-lothbrok/sagabreak#v0.1.0 check docs/order-saga.yaml --strict</code></pre>
+
+<h2>JSON from check</h2>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>The saga's name.</td></tr>
+<tr><td><code>ok</code></td><td>True when no rule broke.</td></tr>
+<tr><td><code>coverage</code></td><td>One sentence on what was explored.</td></tr>
+<tr><td><code>runs</code></td><td>How many runs were made.</td></tr>
+<tr><td><code>runsByFaults</code></td><td>Runs with 0, 1, 2 and more failures, as a list.</td></tr>
+<tr><td><code>maxFaults</code>, <code>maxRuns</code></td><td>The limits used.</td></tr>
+<tr><td><code>complete</code></td><td>True when every combination up to <code>maxFaults</code> was run.</td></tr>
+<tr><td><code>fullyExplored</code></td><td>The largest number of failures for which every combination was run.</td></tr>
+<tr><td><code>rules</code></td><td>One entry per rule: <code>id</code>, <code>text</code>, <code>broken</code> (the number of runs that broke it), <code>shortest</code> (a plan, or null), and with <code>--fixes</code> a <code>fixes</code> list.</td></tr>
+</table></div>
+<p>Each fix has <code>pattern</code>, <code>title</code>, <code>why</code>, <code>edits</code>, <code>clears</code> (true when the rule then held) and <code>rulesStillBroken</code>.</p>
+
+<h2>JSON from replay</h2>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>plan</code></td><td>The failures, as given.</td></tr>
+<tr><td><code>outcome</code></td><td><code>completed</code>, <code>rolled_back</code> or <code>stuck</code>.</td></tr>
+<tr><td><code>broken</code></td><td>The ids of the rules broken at the end.</td></tr>
+<tr><td><code>unused</code></td><td>Planned failures that never happened, because the message was not sent or could not fail that way.</td></tr>
+<tr><td><code>state</code></td><td>The final value of every field, plus <code>saga.outcome</code>.</td></tr>
+<tr><td><code>trace</code></td><td>Every message in order, with <code>from</code>, <code>to</code>, <code>label</code>, <code>detail</code>, and the state after it.</td></tr>
+</table></div>
+</main>
+<footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
+</body>
+</html>

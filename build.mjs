@@ -9,6 +9,8 @@ await build({ ...common, entryPoints: ['src/cli.ts'], outfile: 'dist/cli.js', fo
 chmodSync('dist/cli.js', 0o755);
 const page = { ...common, entryPoints: ['src/web/main.ts', 'src/web/style.css'], outdir: 'dist/site', format: 'esm', minify: true, loader: { '.yaml': 'text' } };
 cpSync('src/web/index.html', 'dist/site/index.html');
+// The docs are plain files. They are served next to the page, under docs/.
+cpSync('docs', 'dist/site/docs', { recursive: true });
 if (process.argv.includes('--serve')) {
   const { port } = await (await context(page)).serve({ servedir: 'dist/site', host: '127.0.0.1', port: Number(process.env.PORT ?? 5196) });
   console.log(`http://127.0.0.1:${port}`);

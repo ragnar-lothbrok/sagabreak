@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine module · sagabreak</title>
+<meta name="description" content="The functions and constants exported by the sagabreak engine.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="index.html">saga<span>break</span></a>
+  <nav aria-label="Docs"><a href="index.html">Overview</a> <a href="format.html">File format</a> <a href="cli.html">Command line</a> <a href="engine.html" aria-current="page">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+</header>
+<main>
+<h1>Engine module</h1>
+<p class="lead">The engine is a TypeScript module with no page or Node code in it. The page and the command line both use it, and you can too.</p>
+<p>After <code>npm ci</code> it is one file, <code>dist/engine.js</code>, which runs in Node and in a browser. The types are in <code>src/engine/types.ts</code>. The package is not on the npm registry. Use a clone, or install it from the git tag.</p>
+<pre><code>import { readFileSync } from &#x27;node:fs&#x27;;
+import { parseSaga, explore, describeCoverage, formatPlan, simulate } from &#x27;./dist/engine.js&#x27;;
+
+const saga = parseSaga(readFileSync(&#x27;samples/wallet.yaml&#x27;, &#x27;utf8&#x27;));
+const result = explore(saga, { maxFaults: 2 });
+console.log(describeCoverage(result));
+
+for (const rule of result.rules) {
+  if (!rule.shortest) continue;
+  console.log(rule.id, &#x27;breaks with&#x27;, formatPlan(rule.shortest));
+  const run = simulate(saga, rule.shortest);
+  console.log(run.outcome, Object.fromEntries(run.state));
+}</code></pre>
+
+<h2>Reading a saga</h2>
+<div class="scroll"><table>
+<tr><th>Export</th><th>What it does</th></tr>
+<tr><td><code>parseSaga(text)</code></td><td>Turns YAML or JSON text into a checked <code>Saga</code>. Throws a <code>SagaError</code> that says what to fix.</td></tr>
+<tr><td><code>SagaError</code></td><td>The error class for bad files, bad plans and bad options. Its message is meant to be shown to people.</td></tr>
+<tr><td><code>editText(text, edits)</code></td><td>Applies fix edits to the text itself, keeping comments and layout. Returns the new text.</td></tr>
+<tr><td><code>editSaga(saga, edits)</code></td><td>Applies the same edits to a parsed saga. Returns a new saga.</td></tr>
+<tr><td><code>LIMITS</code>, <code>DEFAULTS</code></td><td>The size limits and default values of the file format.</td></tr>
+<tr><td><code>ROOT_KEYS</code>, <code>STEP_KEYS</code></td><td>The keys allowed at the top of a file and in a step.</td></tr>
+<tr><td><code>FAULTS</code></td><td>The eight failure names, in the order they are tried.</td></tr>
+</table></div>
+
+<h2>Running one saga</h2>
+<div class="scroll"><table>
+<tr><th>Export</th><th>What it does</th></tr>
+<tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, and the <code>unused</code> failures. The same saga and plan always give the same run.</td></tr>
+<tr><td><code>brokenRules(saga, state)</code></td><td>The ids of the rules that do not hold in a final state.</td></tr>
+<tr><td><code>parsePlan(text)</code></td><td>Reads a plan such as <code>charge-card:do:1=lost-reply</code> into a list of failures.</td></tr>
+<tr><td><code>formatPlan(plan)</code></td><td>Writes a list of failures back as text.</td></tr>
+<tr><td><code>addressOf(step, action, attempt)</code></td><td>The name of one message, such as <code>charge-card:do:1</code>.</td></tr>
+<tr><td><code>ORCHESTRATOR</code>, <code>DEAD_LETTERS</code></td><td>The names used in a trace for the orchestrator and the dead-letter queue.</td></tr>
+</table></div>
+
+<h2>Searching</h2>
+<div class="scroll"><table>
+<tr><th>Export</th><th>What it does</th></tr>
+<tr><td><code>explore(saga, limits?)</code></td><td>Runs every combination of failures up to <code>limits.maxFaults</code>, stopping at <code>limits.maxRuns</code>. Returns an <code>Exploration</code>: per rule the number of runs that broke it and the <code>shortest</code> plan, plus <code>runs</code>, <code>runsByFaults</code>, <code>complete</code> and <code>fullyExplored</code>.</td></tr>
+<tr><td><code>candidates(saga)</code></td><td>Every single change the tool knows how to suggest for this saga, untested.</td></tr>
+<tr><td><code>suggestFixes(saga, plan, ruleId, limits?, most = 4)</code></td><td>The changes that stop this plan from breaking this rule. Each one comes with the result of the full search run again (<code>after</code>) and whether the rule then held (<code>clears</code>).</td></tr>
+</table></div>
+
+<h2>Wording</h2>
+<div class="scroll"><table>
+<tr><th>Export</th><th>What it does</th></tr>
+<tr><td><code>describeCoverage(exploration)</code></td><td>One sentence on how much was explored. Show it with every result.</td></tr>
+<tr><td><code>describePlan(plan)</code></td><td>A plan in plain words, such as "charge-card: answer lost, then charge-card (try 2): refused".</td></tr>
+<tr><td><code>describeFault(fault)</code></td><td>One failure in plain words.</td></tr>
+<tr><td><code>describeEnd(saga, run, ruleId)</code></td><td>The final values that a broken rule looked at.</td></tr>
+<tr><td><code>FAULT_NAMES</code></td><td>A short plain name for each failure.</td></tr>
+<tr><td><code>count(n, one, many?)</code></td><td>A number with its noun, such as "1,084 runs".</td></tr>
+</table></div>
+
+<h2>Stability</h2>
+<p>This is version 0.1. The file format and the command line are the parts meant to stay stable. The module's exports may still change between versions, so pin a tag if you depend on them.</p>
+</main>
+<footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
+</body>
+</html>

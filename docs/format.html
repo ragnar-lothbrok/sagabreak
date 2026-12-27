@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File format · sagabreak</title>
+<meta name="description" content="Every key of a sagabreak saga file, with defaults and limits.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="index.html">saga<span>break</span></a>
+  <nav aria-label="Docs"><a href="index.html">Overview</a> <a href="format.html" aria-current="page">File format</a> <a href="cli.html">Command line</a> <a href="engine.html">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+</header>
+<main>
+<h1>File format</h1>
+<p class="lead">A saga file is YAML or JSON. Unknown keys are errors, so a typo cannot quietly turn a protection off.</p>
+<pre><code>name: Wallet transfer         # optional
+
+services:                     # each service and the data it owns
+  asha: { balance: 100 }
+  ben:  { balance: 20 }
+
+deadLetters: replay
+
+steps:                        # run in this order
+  - id: take-from-asha
+    service: asha
+    do: balance -= 30
+    undo: balance += 30
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: give-to-ben
+    service: ben
+    do: balance += 30
+    idempotent: true
+    retries: 3
+    outbox: true
+    onTimeout: wait
+
+rules:                        # must hold when the saga has ended
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance == 120
+
+limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
+
+<h2>Top-level keys</h2>
+<div class="scroll"><table>
+<tr><th>Key</th><th>Needed</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>no</td><td>A title for reports. The default is "Untitled saga".</td></tr>
+<tr><td><code>services</code></td><td>yes</td><td>Each service with its fields and their starting values. A value is a number, a word, or true or false. <code>saga</code> cannot be a service name.</td></tr>
+<tr><td><code>steps</code></td><td>yes</td><td>The steps, run in the order written.</td></tr>
+<tr><td><code>rules</code></td><td>yes</td><td>What must be true when the saga has ended.</td></tr>
+<tr><td><code>deadLetters</code></td><td>no</td><td><code>leave</code> (the default): dead letters stay in the queue and the saga ends as stuck. <code>replay</code>: they are sent again once the service is healthy.</td></tr>
+<tr><td><code>faults</code></td><td>no</td><td>A list of the failures to try. The default is all eight.</td></tr>
+<tr><td><code>limits</code></td><td>no</td><td><code>maxFaults</code> and <code>maxRuns</code> for the search.</td></tr>
+</table></div>
+
+<h2>Step keys</h2>
+<div class="scroll"><table>
+<tr><th>Key</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>id</code></td><td>needed</td><td>A unique name: letters, digits, <code>_</code> and <code>-</code>.</td></tr>
+<tr><td><code>service</code></td><td>needed</td><td>The service that does the work.</td></tr>
+<tr><td><code>do</code></td><td>needed</td><td>The change to the service's own fields, such as <code>reserved += 1</code> or <code>status = PAID</code>. Use <code>=</code>, <code>+=</code> and <code>-=</code>. Separate several changes with <code>;</code>.</td></tr>
+<tr><td><code>undo</code></td><td>none</td><td>The compensation, written like <code>do</code>. Leave it out, or write <code>none</code>, when there is no way back.</td></tr>
+<tr><td><code>idempotent</code></td><td><code>false</code></td><td>The service remembers a key per step. A repeat changes nothing and gets the first answer again.</td></tr>
+<tr><td><code>undoIdempotent</code></td><td><code>false</code></td><td>The undo does nothing if there is no commit to undo. It also closes the key, so an idempotent step refuses a request that arrives after its undo.</td></tr>
+<tr><td><code>retries</code></td><td><code>2</code></td><td>Extra tries after no answer, 0 to 10.</td></tr>
+<tr><td><code>undoRetries</code></td><td>as <code>retries</code></td><td>The same for the undo.</td></tr>
+<tr><td><code>canFail</code></td><td><code>true</code></td><td>The service may refuse for a business reason, such as a declined card.</td></tr>
+<tr><td><code>outbox</code></td><td><code>false</code></td><td>The answer is saved in the same commit as the change, so a crash or a lost message only delays it.</td></tr>
+<tr><td><code>onTimeout</code></td><td><code>assume-failed</code></td><td>What the orchestrator does when no try got an answer. <code>assume-failed</code>: undo the earlier steps only. <code>undo-too</code>: also undo this step. <code>wait</code>: put the message in the dead-letter queue and do not guess.</td></tr>
+</table></div>
+
+<h2>Rules</h2>
+<p>A rule has an <code>id</code>, a <code>then</code> condition, and an optional <code>when</code> condition. With <code>when</code>, the rule only applies in runs where that condition is true.</p>
+<pre><code>rules:
+  - id: paid-means-reserved
+    when: payments.charged &gt; 0
+    then: stock.reserved == 1
+  - id: never-stuck
+    then: saga.outcome != stuck</code></pre>
+<p>Conditions read fields as <code>service.field</code>. They can use <code>and</code>, <code>or</code>, <code>not</code>, the comparisons <code>== != &lt; &gt; &lt;= &gt;=</code>, <code>+</code>, <code>-</code> and brackets. <code>saga.outcome</code> is <code>completed</code>, <code>rolled_back</code> or <code>stuck</code>. Rules are checked once, at the end of a run, after any late messages have arrived.</p>
+
+<h2 id="failures">Failures</h2>
+<div class="scroll"><table>
+<tr><th>Name</th><th>What happens</th></tr>
+<tr><td><code>reject</code></td><td>The service refuses. Nothing is committed. Only for steps that can fail, never for an undo.</td></tr>
+<tr><td><code>duplicate</code></td><td>The message is delivered twice.</td></tr>
+<tr><td><code>lost-reply</code></td><td>The work is committed, but the answer never arrives.</td></tr>
+<tr><td><code>crash-after-commit</code></td><td>The service crashes after saving and before answering.</td></tr>
+<tr><td><code>crash-before-commit</code></td><td>The service crashes before saving.</td></tr>
+<tr><td><code>delay-short</code></td><td>The message arrives just after the next one has been handled.</td></tr>
+<tr><td><code>delay-long</code></td><td>The message arrives after the saga has ended.</td></tr>
+<tr><td><code>outage</code></td><td>The service is down for this message on every try.</td></tr>
+</table></div>
+
+<h2>Size limits</h2>
+<div class="scroll"><table>
+<tr><th>What</th><th>Allowed</th></tr>
+<tr><td>Steps</td><td>1 to 20</td></tr>
+<tr><td>Services</td><td>1 to 12</td></tr>
+<tr><td>Rules</td><td>1 to 30</td></tr>
+<tr><td>File length</td><td>100,000 characters</td></tr>
+<tr><td><code>maxFaults</code></td><td>0 to 6, default 3</td></tr>
+<tr><td><code>maxRuns</code></td><td>1 to 2,000,000, default 60,000. The page stops at 200,000.</td></tr>
+</table></div>
+
+<h2>Samples</h2>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has three broken sagas (an order, a trip and a wallet transfer) and a fixed version of each. All the data in them is invented.</p>
+</main>
+<footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
+</body>
+</html>

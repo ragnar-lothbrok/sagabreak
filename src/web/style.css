@@ -21,7 +21,7 @@ h3 { font-size: 15px; margin: 0; }
 p { margin: 0; }
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 20px 24px 16px; max-width: 1440px; margin: auto; }
 .top p { max-width: 70ch; color: var(--soft); }
-.top a { white-space: nowrap; padding-top: 8px; }
+.top nav { display: flex; gap: 16px; white-space: nowrap; padding-top: 8px; }
 main { display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 8fr); gap: 16px; padding: 0 24px; max-width: 1440px; margin: auto; align-items: start; }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
 .model { grid-row: 1 / span 2; }

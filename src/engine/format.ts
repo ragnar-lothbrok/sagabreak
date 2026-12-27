@@ -6,6 +6,8 @@ type Obj = Record<string, unknown>;
 const NAME = /^[A-Za-z]\w*$/;
 const ID = /^[A-Za-z][\w-]*$/;
 export const LIMITS = { steps: 20, services: 12, rules: 30, retries: 10, maxFaults: 6, maxRuns: 2_000_000 };
+export const ROOT_KEYS = ['name', 'services', 'steps', 'rules', 'deadLetters', 'faults', 'limits'];
+export const STEP_KEYS = ['id', 'service', 'do', 'undo', 'idempotent', 'undoIdempotent', 'retries', 'undoRetries', 'canFail', 'outbox', 'onTimeout'];
 export const DEFAULTS = { retries: 2, maxFaults: 3, maxRuns: 60_000 };
 
 const bad = (msg: string): never => { throw new SagaError(msg); };
@@ -66,7 +68,7 @@ export function parseSaga(text: string): Saga {
   if (doc.errors.length) bad(`This is not valid YAML or JSON. ${doc.errors[0]!.message.split('\n')[0]}`);
   let data: unknown;
   try { data = doc.toJS(); } catch (e) { bad(`This YAML cannot be read. ${(e as Error).message}`); }
-  const root = obj(data, 'The file', ['name', 'services', 'steps', 'rules', 'deadLetters', 'faults', 'limits']);
+  const root = obj(data, 'The file', ROOT_KEYS);
 
   const initial: State = new Map();
   const svc = obj(root.services, 'services');
@@ -84,7 +86,7 @@ export function parseSaga(text: string): Saga {
 
   const steps: Step[] = list(root.steps, 'steps', LIMITS.steps).map((raw, n) => {
     const w = `Step ${n + 1}`;
-    const o = obj(raw, w, ['id', 'service', 'do', 'undo', 'idempotent', 'undoIdempotent', 'retries', 'undoRetries', 'canFail', 'outbox', 'onTimeout']);
+    const o = obj(raw, w, STEP_KEYS);
     const id = str(o.id, `${w}: id`);
     if (!ID.test(id)) bad(`${w}: id "${id}" may only use letters, digits, _ and -.`);
     const service = str(o.service, `${id}: service`);
