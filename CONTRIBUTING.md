@@ -39,7 +39,7 @@ node --test test/engine.test.ts
 | `test/engine.test.ts` | The simulator, the search and the fix suggestions |
 | `test/format.test.ts` | The file format, its error messages, and the README example |
 | `test/cli.test.ts` | Exit codes and output of the command line |
-| `test/link.test.ts` | Replay links |
+| `test/link.test.ts` | Replay links and the name of the saved file |
 | `test/docs.test.ts` | That the docs pages still match the code |
 
 There are no automated browser tests. After a change to the page, run `npm run dev`, open the address it prints, and check by hand: a sample loads, playback steps forward and back, a fix applies, a copied link reopens the same run, and the console stays empty. Look at it once at phone width too.

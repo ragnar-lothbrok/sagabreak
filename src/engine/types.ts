@@ -4,9 +4,12 @@ export type Outcome = 'completed' | 'rolled_back' | 'stuck';
 
 export const FAULTS = [
   'reject', 'duplicate', 'lost-reply', 'crash-after-commit',
-  'crash-before-commit', 'delay-short', 'delay-long', 'outage',
+  'crash-before-commit', 'delay-short', 'delay-long', 'outage', 'orchestrator-crash',
 ] as const;
 export type Fault = (typeof FAULTS)[number];
+/** Not a failure: marks the message just before which the other saga runs. */
+export const OTHER_STARTS = 'other-starts';
+export type OnOrchestratorCrash = 'resume' | 'forget';
 
 export interface Effect { key: string; op: '=' | '+=' | '-='; value: Value }
 
@@ -23,6 +26,8 @@ export interface Step {
   canFail: boolean;
   outbox: boolean;
   onTimeout: OnTimeout;
+  /** The service refuses the step when this is false. Null when there is no condition. */
+  requires: { text: string; test: (state: State) => boolean } | null;
 }
 
 export type State = Map<string, Value>;
@@ -42,12 +47,15 @@ export interface Saga {
   steps: Step[];
   rules: Rule[];
   deadLetters: 'leave' | 'replay';
+  onOrchestratorCrash: OnOrchestratorCrash;
+  /** A second saga that works on the same data. It runs start to finish, without failures. */
+  other: { name: string; steps: Step[] } | null;
   faults: Fault[];
   maxFaults: number;
   maxRuns: number;
 }
 
 /** One injected failure: which message, which attempt, what happened to it. */
-export interface PlannedFault { step: string; action: 'do' | 'undo'; attempt: number; fault: Fault }
+export interface PlannedFault { step: string; action: 'do' | 'undo'; attempt: number; fault: Fault | typeof OTHER_STARTS }
 
 export class SagaError extends Error {}

@@ -38,9 +38,26 @@ test('mistakes are reported in plain words', () => {
     [file({ services: '{ a: { __proto__x: 0 } }' }), /cannot be a field name/],
     [file({ extra: 'faults: [gremlins]' }), /must be one of/],
     ['services: { a: { n: 0 } }\nsteps: []', /at least one entry/],
+    [file({ extra: 'onOrchestratorCrash: reboot' }), /onOrchestratorCrash must be one of: resume, forget/],
+    [file({ step: 'do: n += 1, requires: b.n > 0' }), /no "b\.n"/],
+    [file({ step: 'do: n += 1, requires: a.n' }), /needs a boolean/],
+    [file({ step: 'do: n += 1, requires: saga.outcome == stuck' }), /only be used in rules/],
+    [file({ services: '{ a: { n: 0 }, b: { n: 0 } }', step: 'do: n += 1, requires: b.n == 0' }), /can only check its own fields/],
+    [file({ rule: 'other.outcome == completed' }), /only when the file has an "other" saga/],
+    [file({ extra: 'other: { steps: [] }' }), /other\.steps must be a list/],
+    [file({ extra: 'other: { steps: [{ id: x, service: a, do: n += 1, retries: 1 }] }' }), /other: step 1 has an unknown key "retries"/],
+    [file({ extra: 'other: { steps: [{ id: one, service: a, do: n += 1 }] }' }), /same id/],
+    [file({ extra: 'other: { steps: [{ id: x, service: a, do: n += 1 }], when: now }' }), /other has an unknown key "when"/],
+    [file({ services: '{ other: { n: 0 }, a: { n: 0 } }', extra: 'other: { steps: [{ id: x, service: a, do: n += 1 }] }' }), /cannot have a service called "other"/],
+    [file({ rule: 'other.outcome == done', extra: 'other: { steps: [{ id: x, service: a, do: n += 1 }] }' }), /other\.outcome is one of completed/],
   ];
   for (const [text, want] of cases) assert.throws(() => parseSaga(text), (e: Error) => { assert.ok(e instanceof SagaError, String(e)); assert.match(e.message, want); return true; });
-  for (const p of ['nonsense', 'one:do:1=boom', 'one:do:1=reject,one:do:1=duplicate']) assert.throws(() => parsePlan(p), SagaError);
+  for (const p of ['nonsense', 'one:do:1=boom', 'one:do:1=reject,one:do:1=duplicate', 'one:do:1=other-starts,one:do:2=other-starts']) assert.throws(() => parsePlan(p), SagaError);
+  assert.equal(parsePlan('one:do:1=other-starts,one:do:1=reject').length, 2);
+  // "other" stays an ordinary service name in a file without a second saga.
+  assert.equal(parseSaga(file({ services: '{ other: { n: 0 }, a: { n: 0 } }' })).services[0], 'other');
+  const two = parseSaga(file({ rule: 'other.outcome == completed', extra: 'other: { steps: [{ id: x, service: a, do: n += 1, requires: a.n < 9 }] }' }));
+  assert.deepEqual([two.other!.name, two.other!.steps[0]!.requires!.text, two.onOrchestratorCrash], ['Other saga', 'a.n < 9', 'resume']);
 });
 
 test('conditions', () => {

@@ -1,0 +1,50 @@
+# Asha sends 50 to Ben. Ben is paid first, and Asha is charged after.
+# While that is going on, Ben buys a 50 gift card with his balance.
+name: Transfer while Ben shops
+
+services:
+  asha: { balance: 100 }
+  ben:  { balance: 0 }
+  shop: { takings: 0, cards: 0 }
+
+deadLetters: replay
+
+steps:
+  - id: pay-ben
+    service: ben
+    do: balance += 50
+    undo: balance -= 50
+    idempotent: true
+    undoIdempotent: true
+    canFail: false
+    onTimeout: undo-too
+
+  - id: charge-asha
+    service: asha
+    do: balance -= 50
+    requires: asha.balance >= 50
+    idempotent: true
+    outbox: true
+    onTimeout: wait
+
+# A second saga on the same data. It runs start to finish at every point
+# between two messages of the first one.
+other:
+  name: Ben buys a gift card
+  steps:
+    - id: take-from-ben
+      service: ben
+      do: balance -= 50
+      undo: balance += 50
+      requires: ben.balance >= 50
+    - id: sell-card
+      service: shop
+      do: takings += 50; cards += 1
+
+rules:
+  - id: ben-never-overdrawn
+    then: ben.balance >= 0
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance + shop.takings == 100
+  - id: never-stuck
+    then: saga.outcome != stuck

@@ -3,7 +3,7 @@ import { editSaga, type Edit } from './format.ts';
 import { simulate } from './simulate.ts';
 import type { PlannedFault, Saga } from './types.ts';
 
-export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder';
+export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log';
 export interface Fix {
   pattern: Pattern;
   title: string;
@@ -57,11 +57,22 @@ export function candidates(saga: Saga): Fix[] {
       why: `${s.service} saves its answer in the same commit as the change, so a crash or a lost message cannot swallow it.`,
       edits: [{ set: 'step', step, key: 'outbox', value: true }],
     });
+    // Only offered with a second saga, which is what can see the change too early.
+    if (saga.other && s.undo && i < lastCanFail) out.push({
+      pattern: 'reorder', title: `Move ${step} after ${saga.steps[lastCanFail]!.id}`,
+      why: `Another saga can see what ${step} changed before this saga is sure to finish. After every step that can still say no, there is nothing left to take back. Check that the new order makes sense for your business.`,
+      edits: [{ set: 'move', step, after: saga.steps[lastCanFail]!.id }],
+    });
     if (!s.undo && i < lastCanFail) out.push({
       pattern: 'reorder', title: `Move ${step} after ${saga.steps[lastCanFail]!.id}`,
       why: `${step} cannot be undone, so it should run after every step that can still say no. Check that the new order makes sense for your business.`,
       edits: [{ set: 'move', step, after: saga.steps[lastCanFail]!.id }],
     });
+  });
+  if (saga.onOrchestratorCrash === 'forget') out.push({
+    pattern: 'durable log', title: 'Keep the orchestrator\'s progress in a durable log',
+    why: 'The orchestrator writes each message and each answer to storage that survives a crash. After a restart it reads the log and carries on, instead of leaving the saga half done.',
+    edits: [{ set: 'onOrchestratorCrash', value: 'resume' }],
   });
   if (replay.length) out.push({
     pattern: 'retry', title: 'Replay the dead-letter queue',

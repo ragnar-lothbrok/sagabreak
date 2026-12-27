@@ -19,6 +19,11 @@ test('exit codes', () => {
     [['nope'], 2], [[], 2], [['help'], 0],
     [['replay', 'samples/order.yaml'], 0],
     [['replay', 'samples/order.yaml', '--plan', 'charge-card:do:1=duplicate'], 1],
+    [['check', 'samples/spend.yaml'], 1],
+    [['check', 'samples/spend-fixed.yaml', '--strict'], 0],
+    [['replay', 'samples/spend.yaml', '--plan', 'charge-asha:do:1=reject'], 0],
+    [['replay', 'samples/spend.yaml', '--plan', 'charge-asha:do:1=other-starts,charge-asha:do:1=reject'], 1],
+    [['replay', 'samples/spend.yaml', '--plan', 'pay-ben:do:1=other-starts,charge-asha:do:1=other-starts'], 2],
   ];
   for (const [args, code] of codes) { const r = cli(args); assert.equal(r.status, code, `${args.join(' ')}\n${r.stdout}${r.stderr}`); }
   assert.equal(cli(['check', '-'], 'nonsense').status, 2);
@@ -38,6 +43,17 @@ test('the output shown in the README is the real output', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const shown = /```\n(Wallet transfer\n[\s\S]*?)```/.exec(readme)![1]!;
   assert.equal(cli(['check', 'samples/wallet.yaml', '--fixes']).stdout, shown);
+});
+
+test('the report says when a second saga was part of the search', () => {
+  const out = cli(['check', 'samples/spend.yaml']).stdout;
+  assert.match(out, /every combination of up to 3 failures, with the other saga started at every point between two messages\./);
+  assert.match(out, /shortest: charge-asha: refused, and the other saga runs just before charge-asha/);
+  assert.doesNotMatch(cli(['check', 'samples/wallet.yaml']).stdout, /other saga/);
+  const json = JSON.parse(cli(['check', 'samples/spend.yaml', '--json']).stdout);
+  assert.equal(json.withOther, true);
+  const replay = cli(['replay', 'samples/wallet.yaml', '--plan', 'give-to-ben:do:1=other-starts']).stdout;
+  assert.match(replay, /never happened[\s\S]*give-to-ben:do:1=other-starts/);
 });
 
 test('replay takes standard input and --json', () => {

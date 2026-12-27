@@ -34,7 +34,8 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 <h2>What it does</h2>
 <ul class="cards">
   <li><b>Reads your design</b>Services with their data, steps, compensations, retry limits and rules, in YAML or JSON.</li>
-  <li><b>Injects eight kinds of failure</b>Refusals, duplicates, lost answers, crashes before and after a commit, delays and outages.</li>
+  <li><b>Injects nine kinds of failure</b>Refusals, duplicates, lost answers, service crashes before and after a commit, delays, outages and an orchestrator crash.</li>
+  <li><b>Runs a second saga on the same data</b>It is started at every point between two messages of the first, which finds money spent before it was taken back.</li>
   <li><b>Finds the shortest failure</b>For each rule, the fewest failures that break it.</li>
   <li><b>Plays it back</b>One message at a time on a sequence diagram, with each service's data.</li>
   <li><b>Suggests and tests fixes</b>Idempotency key, outbox, retry, undo after a timeout, or a new step order.</li>
@@ -54,7 +55,7 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 
 <h2>What it cannot tell you</h2>
 <p class="note">No failure found is not proof. It means that no rule broke in the runs that were counted, on the model you wrote. If a real service behaves differently from the model, the result does not apply to it.</p>
-<p>This version leaves out several sagas running at once, choreography (sagas without a central orchestrator), orchestrator crashes, parallel steps, and rules about the middle of a saga. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
+<p>This version leaves out two sagas taking turns step by step, choreography (sagas without a central orchestrator), parallel steps, and rules about the middle of a saga. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
 
 <h2>Where the patterns come from</h2>
 <ul>

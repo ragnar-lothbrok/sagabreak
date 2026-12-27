@@ -17,6 +17,8 @@ Options for check
   --json             print the result as JSON
 
 A plan looks like "charge-card:do:1=lost-reply,charge-card:do:2=reject".
+When the file has an "other" saga, "charge-card:do:1=other-starts" runs it just
+before that message. Without it, the other saga runs after the first one is over.
 Use - as the file to read from standard input.
 
 Exit codes: 0 no rule broke, 1 a rule broke, 2 bad file or options, 3 stopped early (--strict).

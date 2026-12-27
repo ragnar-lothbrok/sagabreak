@@ -40,24 +40,27 @@ for (const rule of result.rules) {
 <tr><td><code>editSaga(saga, edits)</code></td><td>Applies the same edits to a parsed saga. Returns a new saga.</td></tr>
 <tr><td><code>LIMITS</code>, <code>DEFAULTS</code></td><td>The size limits and default values of the file format.</td></tr>
 <tr><td><code>ROOT_KEYS</code>, <code>STEP_KEYS</code></td><td>The keys allowed at the top of a file and in a step.</td></tr>
-<tr><td><code>FAULTS</code></td><td>The eight failure names, in the order they are tried.</td></tr>
+<tr><td><code>OTHER_KEYS</code>, <code>OTHER_STEP_KEYS</code></td><td>The keys allowed in the other saga and in its steps.</td></tr>
+<tr><td><code>FAULTS</code></td><td>The nine failure names, in the order they are tried.</td></tr>
+<tr><td><code>OTHER_STARTS</code></td><td>The word used in a plan to say where the other saga starts. It is not a failure.</td></tr>
 </table></div>
 
 <h2>Running one saga</h2>
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
-<tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, and the <code>unused</code> failures. The same saga and plan always give the same run.</td></tr>
+<tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. A plan entry with <code>OTHER_STARTS</code> places the other saga just before that message.  Without one it runs after the first saga is over. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, and the <code>unused</code> failures. The same saga and plan always give the same run.</td></tr>
 <tr><td><code>brokenRules(saga, state)</code></td><td>The ids of the rules that do not hold in a final state.</td></tr>
 <tr><td><code>parsePlan(text)</code></td><td>Reads a plan such as <code>charge-card:do:1=lost-reply</code> into a list of failures.</td></tr>
 <tr><td><code>formatPlan(plan)</code></td><td>Writes a list of failures back as text.</td></tr>
 <tr><td><code>addressOf(step, action, attempt)</code></td><td>The name of one message, such as <code>charge-card:do:1</code>.</td></tr>
-<tr><td><code>ORCHESTRATOR</code>, <code>DEAD_LETTERS</code></td><td>The names used in a trace for the orchestrator and the dead-letter queue.</td></tr>
+<tr><td><code>faultCount(plan)</code></td><td>How many entries of a plan are failures. The start of the other saga is not counted.</td></tr>
+<tr><td><code>ORCHESTRATOR</code>, <code>DEAD_LETTERS</code>, <code>OTHER_SAGA</code></td><td>The names used in a trace for the orchestrator, the dead-letter queue and the other saga.</td></tr>
 </table></div>
 
 <h2>Searching</h2>
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
-<tr><td><code>explore(saga, limits?)</code></td><td>Runs every combination of failures up to <code>limits.maxFaults</code>, stopping at <code>limits.maxRuns</code>. Returns an <code>Exploration</code>: per rule the number of runs that broke it and the <code>shortest</code> plan, plus <code>runs</code>, <code>runsByFaults</code>, <code>complete</code> and <code>fullyExplored</code>.</td></tr>
+<tr><td><code>explore(saga, limits?)</code></td><td>Runs every combination of failures up to <code>limits.maxFaults</code>, stopping at <code>limits.maxRuns</code>. Returns an <code>Exploration</code>: per rule the number of runs that broke it and the <code>shortest</code> plan, plus <code>runs</code>, <code>runsByFaults</code>, <code>complete</code>, <code>fullyExplored</code> and <code>withOther</code>. When the saga has an <code>other</code> saga, every combination is also run with the other saga started at each point it could start.</td></tr>
 <tr><td><code>candidates(saga)</code></td><td>Every single change the tool knows how to suggest for this saga, untested.</td></tr>
 <tr><td><code>suggestFixes(saga, plan, ruleId, limits?, most = 4)</code></td><td>The changes that stop this plan from breaking this rule. Each one comes with the result of the full search run again (<code>after</code>) and whether the rule then held (<code>clears</code>).</td></tr>
 </table></div>

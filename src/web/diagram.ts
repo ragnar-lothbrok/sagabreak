@@ -1,4 +1,4 @@
-import { DEAD_LETTERS, ORCHESTRATOR, type Run, type Saga } from '../engine/index.ts';
+import { DEAD_LETTERS, ORCHESTRATOR, OTHER_SAGA, type Run, type Saga } from '../engine/index.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 const LANE = 170, EDGE = 112, ROW = 40;
@@ -14,6 +14,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 export function drawDiagram(host: HTMLElement, saga: Saga, run: Run, pick: (i: number) => void): (i: number) => void {
   const lanes = [ORCHESTRATOR, ...saga.services];
   if (run.trace.some((e) => e.to === DEAD_LETTERS || e.from === DEAD_LETTERS)) lanes.push(DEAD_LETTERS);
+  if (saga.other) lanes.push(OTHER_SAGA);
   const x = (name: string) => EDGE + lanes.indexOf(name) * LANE;
   const width = EDGE * 2 + (lanes.length - 1) * LANE;
   const height = run.trace.length * ROW + 10;

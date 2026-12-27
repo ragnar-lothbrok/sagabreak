@@ -4,17 +4,21 @@ import travel from '../../samples/travel.yaml';
 import travelFixed from '../../samples/travel-fixed.yaml';
 import wallet from '../../samples/wallet.yaml';
 import walletFixed from '../../samples/wallet-fixed.yaml';
+import spend from '../../samples/spend.yaml';
+import spendFixed from '../../samples/spend-fixed.yaml';
 import {
   addressOf, brokenRules, count, describeCoverage, describeEnd, describeFault, describePlan, editText, explore, FAULT_NAMES,
-  parseSaga, SagaError, simulate, suggestFixes, type Exploration, type Fault, type PlannedFault, type Run, type Saga,
+  faultCount, OTHER_STARTS, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type Fault, type PlannedFault, type Run, type Saga,
 } from '../engine/index.ts';
 import { drawDiagram } from './diagram.ts';
 import { readLink, writeLink } from './link.ts';
+import { fileName, nameIn } from './save.ts';
 
 const SAMPLES: Record<string, [string, string]> = {
   order: ['Ship an order', order], 'order-fixed': ['Ship an order, fixed', orderFixed],
   travel: ['Book a trip', travel], 'travel-fixed': ['Book a trip, fixed', travelFixed],
   wallet: ['Wallet transfer', wallet], 'wallet-fixed': ['Wallet transfer, fixed', walletFixed],
+  spend: ['Two sagas, one balance', spend], 'spend-fixed': ['Two sagas, one balance, fixed', spendFixed],
 };
 const FAULT_CHOICES = [1, 2, 3, 4, 5];
 const RUN_CHOICES = [1000, 10_000, 60_000, 200_000];
@@ -91,7 +95,7 @@ async function find(want: { rule?: string; plan?: PlannedFault[] } = {}, before?
   $('play').hidden = false;
   compare(before);
   const broken = result.rules.filter((r) => r.shortest);
-  const first = result.rules.find((r) => r.id === want.rule) ?? broken.sort((a, b) => a.shortest!.length - b.shortest!.length)[0];
+  const first = result.rules.find((r) => r.id === want.rule) ?? broken.sort((a, b) => faultCount(a.shortest!) - faultCount(b.shortest!))[0];
   rule = first?.id ?? '';
   coverage();
   load(want.plan ?? first?.shortest ?? []);
@@ -164,9 +168,12 @@ const link = () => {
 
 function drawPlan() {
   const box = $('plan');
-  box.replaceChildren(el('span', {}, plan.length ? 'Failures in this run:' : 'No failures in this run.'));
+  const isStart = (p: PlannedFault) => p.fault === OTHER_STARTS;
+  box.replaceChildren(el('span', {}, plan.some((p) => !isStart(p)) ? 'Failures in this run:' : 'No failures in this run.'));
+  if (saga.other && !plan.some(isStart)) box.append(el('span', { className: 'chip' }, 'the other saga runs after this one is over'));
   plan.forEach((p, i) => {
-    const never = run.unused.includes(addressOf(p.step, p.action, p.attempt));
+    const address = addressOf(p.step, p.action, p.attempt);
+    const never = run.unused.includes(isStart(p) ? `${address}=${OTHER_STARTS}` : address);
     const x = el('button', { title: 'Remove this failure', onclick: () => { stop(); load(plan.filter((_, k) => k !== i)); } }, '✕');
     x.setAttribute('aria-label', `Remove ${describeFault(p)}`);
     box.append(el('span', { className: 'chip' }, describeFault(p) + (never ? ' (never happened)' : ''), x));
@@ -174,17 +181,19 @@ function drawPlan() {
   const add = el('select', {}, new Option('Add a failure…', ''));
   add.setAttribute('aria-label', 'Add a failure to this run');
   for (const d of run.deliveries) {
-    if (!d.faults.length || plan.some((p) => addressOf(p.step, p.action, p.attempt) === d.address)) continue;
+    const taken = (start: boolean) => plan.some((p) => isStart(p) === start && addressOf(p.step, p.action, p.attempt) === d.address);
     const [step, action, attempt] = d.address.split(':') as [string, 'do' | 'undo', string];
     const group = el('optgroup', { label: `${action === 'undo' ? 'undo ' : ''}${step}${attempt === '1' ? '' : ` (try ${attempt})`}` });
-    for (const f of d.faults) group.append(new Option(FAULT_NAMES[f], `${d.address}=${f}`));
-    add.append(group);
+    if (!taken(false)) for (const f of d.faults) group.append(new Option(FAULT_NAMES[f], `${d.address}=${f}`));
+    if (saga.other && !taken(true)) group.append(new Option('the other saga runs just before this', `${d.address}=${OTHER_STARTS}`));
+    if (group.children.length) add.append(group);
   }
   add.onchange = () => {
-    const [address, fault] = add.value.split('=') as [string, Fault];
+    const [address, fault] = add.value.split('=') as [string, Fault | typeof OTHER_STARTS];
     const [step, action, attempt] = address.split(':') as [string, 'do' | 'undo', string];
     stop();
-    load([...plan, { step, action, attempt: Number(attempt), fault }]);
+    // The other saga runs once, so a new start point replaces the old one.
+    load([...plan.filter((p) => fault !== OTHER_STARTS || !isStart(p)), { step, action, attempt: Number(attempt), fault }]);
   };
   box.append(add);
 }
@@ -220,7 +229,7 @@ async function fixes() {
   const found = suggestFixes(saga, plan, target, limits());
   box.replaceChildren(el('h3', {}, `Likely fixes for ${target}`), el('p', {}, found.length
     ? 'Each one was tried on this sequence and stops it from breaking the rule. Then the whole search was run again.'
-    : 'No single change or pair of changes known to this page stops this sequence. Check the rule itself, or the order of the steps.'));
+    : `No single change or pair of changes known to this page stops this sequence. Check the rule itself, or the order of the steps.${saga.other ? ' When the other saga is part of the failure, a condition (requires) on the step that reads the shared data can also help.' : ''}`));
   for (const f of found) {
     const mineAfter = f.after.rules.find((r) => r.id === target)!;
     const others = f.after.rules.filter((r) => r.shortest && r.id !== target).length;
@@ -273,6 +282,15 @@ $('toggle').onclick = () => {
 $('diagram').onkeydown = (e) => {
   const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (d) { e.preventDefault(); stop(); go(at + d); }
+};
+$('save').onclick = () => {
+  // The file is made in the browser from the text in the box. Nothing is sent anywhere.
+  const url = URL.createObjectURL(new Blob([text.value], { type: 'text/yaml' }));
+  const a = el('a', { href: url, download: fileName(nameIn(text.value)) });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 $('copy').onclick = async () => {
   const url = location.href.split('#')[0] + link();

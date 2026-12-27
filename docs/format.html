@@ -23,6 +23,7 @@ services:                     # each service and the data it owns
   ben:  { balance: 20 }
 
 deadLetters: replay
+onOrchestratorCrash: resume   # the default
 
 steps:                        # run in this order
   - id: take-from-asha
@@ -55,7 +56,9 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>steps</code></td><td>yes</td><td>The steps, run in the order written.</td></tr>
 <tr><td><code>rules</code></td><td>yes</td><td>What must be true when the saga has ended.</td></tr>
 <tr><td><code>deadLetters</code></td><td>no</td><td><code>leave</code> (the default): dead letters stay in the queue and the saga ends as stuck. <code>replay</code>: they are sent again once the service is healthy.</td></tr>
-<tr><td><code>faults</code></td><td>no</td><td>A list of the failures to try. The default is all eight.</td></tr>
+<tr><td><code>onOrchestratorCrash</code></td><td>no</td><td>What follows the <code>orchestrator-crash</code> failure. <code>resume</code> (the default): the orchestrator reads its log after the restart and sends the message without an answer again. <code>forget</code>: its progress was only in memory, so the saga ends as stuck and the steps already done are not undone.</td></tr>
+<tr><td><code>other</code></td><td>no</td><td>A second saga on the same data. See <a href="format.html#other">A second saga</a>. In a file with this key, <code>other</code> cannot be a service name.</td></tr>
+<tr><td><code>faults</code></td><td>no</td><td>A list of the failures to try. The default is all nine.</td></tr>
 <tr><td><code>limits</code></td><td>no</td><td><code>maxFaults</code> and <code>maxRuns</code> for the search.</td></tr>
 </table></div>
 
@@ -66,6 +69,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>service</code></td><td>needed</td><td>The service that does the work.</td></tr>
 <tr><td><code>do</code></td><td>needed</td><td>The change to the service's own fields, such as <code>reserved += 1</code> or <code>status = PAID</code>. Use <code>=</code>, <code>+=</code> and <code>-=</code>. Separate several changes with <code>;</code>.</td></tr>
 <tr><td><code>undo</code></td><td>none</td><td>The compensation, written like <code>do</code>. Leave it out, or write <code>none</code>, when there is no way back.</td></tr>
+<tr><td><code>requires</code></td><td>none</td><td>A condition on the service's own fields, such as <code>ben.balance &gt;= 50</code>, written like a rule. The service checks it when the message arrives. When it is false the step is refused and nothing is committed.</td></tr>
 <tr><td><code>idempotent</code></td><td><code>false</code></td><td>The service remembers a key per step. A repeat changes nothing and gets the first answer again.</td></tr>
 <tr><td><code>undoIdempotent</code></td><td><code>false</code></td><td>The undo does nothing if there is no commit to undo. It also closes the key, so an idempotent step refuses a request that arrives after its undo.</td></tr>
 <tr><td><code>retries</code></td><td><code>2</code></td><td>Extra tries after no answer, 0 to 10.</td></tr>
@@ -85,6 +89,22 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
     then: saga.outcome != stuck</code></pre>
 <p>Conditions read fields as <code>service.field</code>. They can use <code>and</code>, <code>or</code>, <code>not</code>, the comparisons <code>== != &lt; &gt; &lt;= &gt;=</code>, <code>+</code>, <code>-</code> and brackets. <code>saga.outcome</code> is <code>completed</code>, <code>rolled_back</code> or <code>stuck</code>. Rules are checked once, at the end of a run, after any late messages have arrived.</p>
 
+<h2 id="other">A second saga</h2>
+<p><code>other</code> has a <code>name</code> (optional) and <code>steps</code>. Its steps take only <code>id</code>, <code>service</code>, <code>do</code>, <code>undo</code> and <code>requires</code>, because the other saga runs without failures of its own. Step ids must be unique across both sagas.</p>
+<pre><code>other:
+  name: Ben buys a gift card
+  steps:
+    - id: take-from-ben
+      service: ben
+      do: balance -= 50
+      undo: balance += 50
+      requires: ben.balance &gt;= 50
+    - id: sell-card
+      service: shop
+      do: takings += 50; cards += 1</code></pre>
+<p>The search starts the other saga at every point between two messages of the first saga, and once after the first saga is over. Each time it runs from start to finish. When one of its steps is refused, it undoes its earlier steps. Rules can read <code>other.outcome</code>, which is <code>completed</code> or <code>rolled_back</code>.</p>
+<p>This finds dirty reads: the other saga acts on a change that the first saga later takes back. It does not cover two sagas taking turns step by step, or more than two sagas.</p>
+
 <h2 id="failures">Failures</h2>
 <div class="scroll"><table>
 <tr><th>Name</th><th>What happens</th></tr>
@@ -96,12 +116,13 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>delay-short</code></td><td>The message arrives just after the next one has been handled.</td></tr>
 <tr><td><code>delay-long</code></td><td>The message arrives after the saga has ended.</td></tr>
 <tr><td><code>outage</code></td><td>The service is down for this message on every try.</td></tr>
+<tr><td><code>orchestrator-crash</code></td><td>The service did the work and its answer arrived, but the orchestrator crashes before it writes the answer to its log. What follows depends on <code>onOrchestratorCrash</code>.</td></tr>
 </table></div>
 
 <h2>Size limits</h2>
 <div class="scroll"><table>
 <tr><th>What</th><th>Allowed</th></tr>
-<tr><td>Steps</td><td>1 to 20</td></tr>
+<tr><td>Steps</td><td>1 to 20, and the same for the other saga</td></tr>
 <tr><td>Services</td><td>1 to 12</td></tr>
 <tr><td>Rules</td><td>1 to 30</td></tr>
 <tr><td>File length</td><td>100,000 characters</td></tr>
@@ -110,7 +131,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 </table></div>
 
 <h2>Samples</h2>
-<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has three broken sagas (an order, a trip and a wallet transfer) and a fixed version of each. All the data in them is invented.</p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has four broken sagas (an order, a trip, a wallet transfer, and a transfer with a second saga on the same balance) and a fixed version of each. All the data in them is invented.</p>
 </main>
 <footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
 </body>

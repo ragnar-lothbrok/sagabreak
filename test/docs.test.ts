@@ -9,7 +9,8 @@ const pages = readdirSync(dir).filter((f) => f.endsWith('.html'));
 const has = (page: string, word: string) => assert.ok(read(page).includes(`<code>${word}`), `docs/${page} does not mention ${word}`);
 
 test('the file format page lists every key, failure and limit', () => {
-  for (const k of [...engine.ROOT_KEYS, ...engine.STEP_KEYS, ...engine.FAULTS, 'maxFaults', 'maxRuns']) has('format.html', k);
+  for (const k of [...engine.ROOT_KEYS, ...engine.STEP_KEYS, ...engine.OTHER_KEYS, ...engine.OTHER_STEP_KEYS, ...engine.FAULTS, 'maxFaults', 'maxRuns', 'other.outcome']) has('format.html', k);
+  for (const page of ['format.html', 'index.html']) assert.ok(read(page).includes(`${engine.FAULTS.length === 9 ? 'nine' : engine.FAULTS.length}`), `docs/${page} does not say how many failures there are`);
   const text = read('format.html');
   const L = engine.LIMITS;
   for (const n of [`1 to ${L.steps}`, `1 to ${L.services}`, `1 to ${L.rules}`, `0 to ${L.retries}`, `0 to ${L.maxFaults}, default ${engine.DEFAULTS.maxFaults}`, `1 to ${L.maxRuns.toLocaleString('en-US')}, default ${engine.DEFAULTS.maxRuns.toLocaleString('en-US')}`]) assert.ok(text.includes(n), `docs/format.html does not say "${n}"`);
@@ -20,6 +21,7 @@ test('the command line page lists every option', () => {
   options.delete('--help');
   assert.ok(options.size >= 6);
   for (const o of options) has('cli.html', o);
+  assert.ok(read('cli.html').includes(`=${engine.OTHER_STARTS}</code>`), 'docs/cli.html does not show how a plan places the other saga');
 });
 
 test('the engine page lists every export, and nothing that is gone', () => {

@@ -7,7 +7,7 @@ interface Node { type: Type; eval: (s: State) => Value; word?: string; key?: str
 const TOKEN = /\s*(?:(\d+(?:\.\d+)?)|"([^"]*)"|'([^']*)'|([A-Za-z]\w*(?:\.[A-Za-z]\w*)?)|(==|!=|<=|>=|<|>|\+|-|\(|\)))/y;
 const OUTCOMES = ['completed', 'rolled_back', 'stuck'];
 
-export function compile(text: string, initial: State): { reads: string[]; test: (s: State) => boolean } {
+export function compile(text: string, initial: State, outcomes: string[] = ['saga.outcome']): { reads: string[]; test: (s: State) => boolean } {
   type Tok = { kind: 'num' | 'str' | 'word' | 'op' | 'end'; text: string };
   const toks: Tok[] = [];
   const fail = (why: string): never => { throw new SagaError(`Cannot read the condition "${text}": ${why}`); };
@@ -63,8 +63,9 @@ export function compile(text: string, initial: State): { reads: string[]; test: 
     const b = sum();
     if (a.type !== b.type) fail(`"${op}" compares a ${a.type} with a ${b.type}`);
     if (op !== '==' && op !== '!=') want(a, 'number', `"${op}"`);
-    const word = a.key === 'saga.outcome' ? b.word : b.key === 'saga.outcome' ? a.word : undefined;
-    if (word !== undefined && !OUTCOMES.includes(word)) fail(`saga.outcome is one of ${OUTCOMES.join(', ')}`);
+    const isOutcome = (n: Node) => n.key !== undefined && n.key.endsWith('.outcome') && !initial.has(n.key);
+    const word = isOutcome(a) ? b.word : isOutcome(b) ? a.word : undefined;
+    if (word !== undefined && !OUTCOMES.includes(word)) fail(`${isOutcome(a) ? a.key : b.key} is one of ${OUTCOMES.join(', ')}`);
     const f: Record<string, (x: Value, y: Value) => boolean> = {
       '==': (x, y) => x === y, '!=': (x, y) => x !== y,
       '<': (x, y) => x < y, '>': (x, y) => x > y, '<=': (x, y) => x <= y, '>=': (x, y) => x >= y,
@@ -96,7 +97,9 @@ export function compile(text: string, initial: State): { reads: string[]; test: 
       if (t.text === 'true' || t.text === 'false') { const v = t.text === 'true'; return { type: 'boolean', eval: () => v }; }
       if (!t.text.includes('.')) return { type: 'string', eval: () => t.text, word: t.text };
       reads.add(t.text);
-      if (t.text === 'saga.outcome') return { type: 'string', eval: (s) => s.get(t.text)!, key: t.text };
+      if (t.text === 'other.outcome' && !outcomes.includes(t.text)) return fail('other.outcome can only be used in rules, and only when the file has an "other" saga');
+      if (t.text === 'saga.outcome' && !outcomes.includes(t.text)) return fail('saga.outcome can only be used in rules');
+      if (outcomes.includes(t.text)) return { type: 'string', eval: (s) => s.get(t.text)!, key: t.text };
       const v = initial.get(t.text);
       if (v === undefined) return fail(`there is no "${t.text}" in services`);
       return { type: typeof v as Type, eval: (s) => s.get(t.text)!, key: t.text };

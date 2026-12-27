@@ -1,0 +1,48 @@
+# The same transfer with the steps the other way round. Asha is charged first,
+# so Ben's money is never taken back after he has been able to spend it.
+name: Transfer while Ben shops (fixed)
+
+services:
+  asha: { balance: 100 }
+  ben:  { balance: 0 }
+  shop: { takings: 0, cards: 0 }
+
+deadLetters: replay
+
+steps:
+  - id: charge-asha
+    service: asha
+    do: balance -= 50
+    undo: balance += 50
+    requires: asha.balance >= 50
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: pay-ben
+    service: ben
+    do: balance += 50
+    idempotent: true
+    canFail: false
+    outbox: true
+    onTimeout: wait
+
+other:
+  name: Ben buys a gift card
+  steps:
+    - id: take-from-ben
+      service: ben
+      do: balance -= 50
+      undo: balance += 50
+      requires: ben.balance >= 50
+    - id: sell-card
+      service: shop
+      do: takings += 50; cards += 1
+
+rules:
+  - id: ben-never-overdrawn
+    then: ben.balance >= 0
+  - id: no-money-made-or-lost
+    then: asha.balance + ben.balance + shop.takings == 100
+  - id: never-stuck
+    then: saga.outcome != stuck

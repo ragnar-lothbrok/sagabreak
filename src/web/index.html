@@ -28,6 +28,7 @@
     <div class="row run">
       <label class="inline">Failures per run, up to <select id="max-faults"></select></label>
       <label class="inline">Stop after <select id="max-runs"></select> runs</label>
+      <button id="save" title="Download the saga in the box as a YAML file">Save as file</button>
       <button id="find" class="main">Find failures</button>
     </div>
     <details>
@@ -40,7 +41,10 @@
         <dt>canFail</dt><dd>Whether the service may refuse for a business reason. The default is true.</dd>
         <dt>outbox</dt><dd>The answer is saved with the change, so a crash or a lost message cannot swallow it.</dd>
         <dt>onTimeout</dt><dd>When no try got an answer: assume-failed, undo-too, or wait (keep the message until it is answered).</dd>
+        <dt>requires</dt><dd>A condition on the service's own data, such as <code>ben.balance &gt;= 50</code>. The service refuses the step when it is false.</dd>
         <dt>deadLetters</dt><dd>leave, or replay once the service is healthy.</dd>
+        <dt>onOrchestratorCrash</dt><dd>resume (the default): the orchestrator reads its log after a crash and sends the open message again. forget: it kept progress in memory, so the saga is left half done.</dd>
+        <dt>other</dt><dd>A second saga on the same data, with its own name and steps. It runs start to finish at every point between two messages of the first.</dd>
       </dl>
     </details>
   </section>
@@ -74,7 +78,7 @@
   </section>
 </main>
 <footer>
-  <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga at a time with one orchestrator that keeps its own log and does not crash. Nothing you type leaves your browser, though a copied link contains your saga.</p>
+  <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga and one orchestrator. A second saga can run in a gap between two messages, start to finish and without failures of its own. Two sagas taking turns step by step are not covered. Nothing you type leaves your browser, though a copied link contains your saga.</p>
   <p>Pattern sources: <a href="https://doi.org/10.1145/38713.38742">Garcia-Molina and Salem, Sagas (1987)</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/saga">Azure: Saga</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction">Azure: Compensating Transaction</a>, <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">Idempotent Consumer</a>, <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional Outbox</a>.</p>
 </footer>
 <script type="module" src="main.js"></script>

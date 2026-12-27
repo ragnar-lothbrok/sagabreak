@@ -1,9 +1,14 @@
-import { FAULTS, SagaError, type Effect, type Fault, type Outcome, type PlannedFault, type Saga, type State, type Step, type Value } from './types.ts';
+import { FAULTS, OTHER_STARTS, SagaError, type Effect, type Fault, type Outcome, type PlannedFault, type Saga, type State, type Step, type Value } from './types.ts';
 
 export type Action = 'do' | 'undo';
 export type Tone = 'plain' | 'good' | 'bad' | 'warn';
 export const ORCHESTRATOR = 'orchestrator';
 export const DEAD_LETTERS = 'dead letters';
+export const OTHER_SAGA = 'other saga';
+
+/** How many entries of a plan are failures. The marker for the other saga is not one. */
+export const faultCount = (plan: PlannedFault[]) => plan.filter((p) => p.fault !== OTHER_STARTS).length;
+class Abandoned extends Error {}
 
 /** One row of the playback. An arrow when from and to differ, a note when they are the same. */
 export interface TraceEvent {
@@ -27,6 +32,7 @@ export interface Run {
   deliveries: Delivery[];
   /** How many messages were handled or lost, used to pick the shortest sequence. */
   size: number;
+  /** Planned failures that never happened, as addresses. The marker for the other saga is listed as "address=other-starts". */
   unused: string[];
   trace: TraceEvent[];
 }
@@ -40,10 +46,12 @@ export function parsePlan(text: string): PlannedFault[] {
   if (!text.trim()) return [];
   const plan = text.split(',').map((part) => {
     const m = /^([A-Za-z][\w-]*):(do|undo):(\d{1,3})=([a-z-]+)$/.exec(part.trim());
-    if (!m || !FAULTS.includes(m[4] as Fault)) throw new SagaError(`Cannot read "${part.trim()}". Write failures like "charge:do:1=lost-reply".`);
-    return { step: m[1]!, action: m[2] as Action, attempt: Number(m[3]), fault: m[4] as Fault };
+    if (!m || !(FAULTS.includes(m[4] as Fault) || m[4] === OTHER_STARTS)) throw new SagaError(`Cannot read "${part.trim()}". Write failures like "charge:do:1=lost-reply".`);
+    return { step: m[1]!, action: m[2] as Action, attempt: Number(m[3]), fault: m[4] as PlannedFault['fault'] };
   });
-  if (new Set(plan.map((p) => addressOf(p.step, p.action, p.attempt))).size !== plan.length) throw new SagaError('The same message has two failures. Each message can have one.');
+  const real = plan.filter((p) => p.fault !== OTHER_STARTS);
+  if (new Set(real.map((p) => addressOf(p.step, p.action, p.attempt))).size !== real.length) throw new SagaError('The same message has two failures. Each message can have one.');
+  if (plan.length - real.length > 1) throw new SagaError(`"${OTHER_STARTS}" may appear once. The other saga runs one time.`);
   return plan;
 }
 
@@ -54,7 +62,14 @@ const show = (e: Effect[]) => e.map((x) => `${x.key.split('.')[1]} ${x.op} ${x.v
  * randomness, so the same saga and plan always give the same run.
  */
 export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Run {
-  const faults = new Map(plan.map((p) => [addressOf(p.step, p.action, p.attempt), p.fault]));
+  const faults = new Map<string, Fault>();
+  let otherAt: string | undefined;
+  for (const p of plan) {
+    if (p.fault === OTHER_STARTS) otherAt = addressOf(p.step, p.action, p.attempt);
+    else faults.set(addressOf(p.step, p.action, p.attempt), p.fault);
+  }
+  let otherRan = !saga.other;
+  let otherOutcome: Outcome = 'completed';
   const state: State = new Map(saga.initial);
   /** What each service remembers about a step, if it keeps keys. */
   const seen = new Map<string, 'applied' | 'rejected' | 'closed'>();
@@ -90,6 +105,11 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
         say({ ...at, label: 'Key already seen, nothing changes', tone: 'good', detail: rec === 'closed' ? `${s.service} has already undone ${s.id} under this key, so it refuses the late request.` : `${s.service} looks up the idempotency key and returns the first answer again.` });
         return rec === 'applied' ? 'ok' : 'no';
       }
+      if (s.requires && !s.requires.test(state)) {
+        if (s.idempotent) seen.set(s.id, 'rejected');
+        say({ ...at, label: 'Condition not met', tone: 'warn', detail: `${s.service} checks "${s.requires.text}" against its data as it is now. It is false, so ${s.id} is refused and nothing is committed.` });
+        return 'no';
+      }
       const again = rec === 'applied' || rec === 'closed';
       const changed = apply(s.effects);
       seen.set(s.id, 'applied');
@@ -115,8 +135,32 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
 
   const name = (s: Step, a: Action) => (a === 'do' ? s.id : `undo ${s.id}`);
 
+  /** The other saga, start to finish, with no failures of its own. */
+  function runOther() {
+    otherRan = true;
+    const o = saga.other!;
+    const ask = (s: Step, a: Action) => say({ from: OTHER_SAGA, to: s.service, step: s.id, label: name(s, a), detail: `The other saga (${o.name}) asks ${s.service} to ${a === 'do' ? 'run' : 'undo'} ${s.id}.` });
+    say({ from: OTHER_SAGA, to: OTHER_SAGA, label: 'Other saga starts', tone: 'warn', detail: `${o.name} runs now, from start to finish, while the first saga is ${outcomeKnown ? 'over' : 'still part way through'}. It sees the data as it is at this moment.` });
+    for (let i = 0; i < o.steps.length; i++) {
+      const s = o.steps[i]!;
+      ask(s, 'do');
+      if (handle(s, 'do') === 'ok') { say({ from: s.service, to: OTHER_SAGA, step: s.id, label: 'Done', detail: `${s.service} answers that ${s.id} is done.` }); continue; }
+      say({ from: s.service, to: OTHER_SAGA, step: s.id, label: 'Refused', tone: 'warn', detail: `${s.service} answers no, so the other saga undoes its earlier steps.` });
+      otherOutcome = 'rolled_back';
+      for (let k = i - 1; k >= 0; k--) {
+        const u = o.steps[k]!;
+        if (!u.undo) { say({ from: OTHER_SAGA, to: OTHER_SAGA, step: u.id, label: `${u.id} cannot be undone`, tone: 'bad', detail: `${u.id} has no undo, so its change stays.` }); continue; }
+        ask(u, 'undo');
+        handle(u, 'undo');
+      }
+      break;
+    }
+    say({ from: OTHER_SAGA, to: OTHER_SAGA, label: otherOutcome === 'completed' ? 'Other saga completed' : 'Other saga rolled back', detail: 'The first saga carries on from here.' });
+  }
+
   function send(s: Step, action: Action, attempt: number): 'ok' | 'no' | 'timeout' {
     const address = addressOf(s.id, action, attempt);
+    if (!otherRan && otherAt === address) { used.add(`${address}=${OTHER_STARTS}`); runOther(); }
     const isDown = down.has(`${s.id}:${action}`);
     const canReject = action === 'do' && s.canFail && !(s.idempotent && seen.has(s.id));
     deliveries.push({
@@ -158,7 +202,15 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
         say({ from: ORCHESTRATOR, to, step: s.id, label: `${name(s, action)} again`, tone: 'bad', fault, detail: 'The queue delivers the same message twice. At-least-once delivery allows this.' });
         handle(s, action);
       }
-      if (fault === 'lost-reply' || fault === 'crash-after-commit') {
+      if (fault === 'orchestrator-crash') {
+        answer(r);
+        say({ from: ORCHESTRATOR, to: ORCHESTRATOR, step: s.id, label: 'Orchestrator crashes', tone: 'bad', fault, detail: `The answer arrived, but the orchestrator crashes before it writes "${name(s, action)} answered" to its log.` });
+        if (saga.onOrchestratorCrash === 'forget') { late.push(...waiting); throw new Abandoned(); }
+        say({ from: ORCHESTRATOR, to: ORCHESTRATOR, step: s.id, label: 'Restart from the log', tone: 'warn', detail: `The orchestrator starts again and reads its log. The log says ${name(s, action)} was sent and has no answer, so it sends the message again.` });
+        say({ from: ORCHESTRATOR, to, step: s.id, label: `${name(s, action)} again`, tone: 'warn', detail: `${to} gets the same request a second time.` });
+        result = handle(s, action);
+        answer(result);
+      } else if (fault === 'lost-reply' || fault === 'crash-after-commit') {
         if (fault === 'crash-after-commit') say({ from: to, to, step: s.id, label: 'Crash after commit', tone: 'bad', fault, detail: `${to} has saved the change, then crashes before it answers.` });
         else say({ from: to, to: ORCHESTRATOR, step: s.id, label: 'Answer lost', lost: true, tone: 'bad', fault, detail: `${to} did the work, but its answer never arrives.` });
         if (s.outbox) {
@@ -190,6 +242,8 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
   }
 
   let outcome: Outcome = 'completed';
+  let outcomeKnown = false;
+  let abandoned = false;
   function rollBack(from: number, why: string) {
     outcome = 'rolled_back';
     say({ from: ORCHESTRATOR, to: ORCHESTRATOR, label: 'Start undoing', tone: 'warn', detail: why });
@@ -203,6 +257,7 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
     else if (dead.length) outcome = 'stuck';
   }
 
+  try {
   for (let i = 0; i < saga.steps.length; i++) {
     const s = saga.steps[i]!;
     let r = attempts(s, 'do');
@@ -217,13 +272,24 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
     else rollBack(i - 1, `${s.id} never answered. The orchestrator assumes it was not done and undoes only the steps before it.`);
     break;
   }
+  } catch (e) {
+    if (!(e instanceof Abandoned)) throw e;
+    outcome = 'stuck';
+    abandoned = true;
+  }
+  outcomeKnown = true;
 
   const ends = { completed: 'Saga completed', rolled_back: 'Saga rolled back', stuck: 'Saga stuck' };
-  const notes = { completed: 'Every step answered yes.', rolled_back: 'The orchestrator has finished undoing.', stuck: 'A message is left in the dead-letter queue and nobody handles it.' };
+  const notes = { completed: 'Every step answered yes.', rolled_back: 'The orchestrator has finished undoing.', stuck: abandoned ? 'The orchestrator kept its progress only in memory, so after the crash nothing finishes the saga or undoes the steps already done.' : 'A message is left in the dead-letter queue and nobody handles it.' };
   say({ from: ORCHESTRATOR, to: ORCHESTRATOR, label: ends[outcome], tone: outcome === 'stuck' ? 'bad' : 'plain', detail: notes[outcome] });
+  // Not placed, or placed before a message that was never sent: it runs once the first saga is over.
+  if (!otherRan) runOther();
   for (const m of late) arrive(m);
   state.set('saga.outcome', outcome);
-  return { outcome, state, deliveries, size, trace, unused: [...faults.keys()].filter((a) => !used.has(a)) };
+  if (saga.other) state.set('other.outcome', otherOutcome);
+  const unused = [...faults.keys()].filter((a) => !used.has(a));
+  if (otherAt && !used.has(`${otherAt}=${OTHER_STARTS}`)) unused.push(`${otherAt}=${OTHER_STARTS}`);
+  return { outcome, state, deliveries, size, trace, unused };
 }
 
 export const brokenRules = (saga: Saga, state: State): string[] => saga.rules.filter((r) => !r.holds(state)).map((r) => r.id);
