@@ -33,6 +33,270 @@ The happy path is easy to draw. The trouble is in cases like these:
 
 There are a few thousand such combinations even for a four-step saga. sagabreak runs them on a small model of your design and gives you the shortest one that breaks each of your rules.
 
+## Architecture and design
+
+sagabreak has no server and no database. One engine does all the work. The page runs it in your browser, and the command line runs it in Node.
+
+### Architecture diagram
+
+```mermaid
+flowchart LR
+  subgraph repo["This repository"]
+    samples["Sample sagas"]
+    build["Build script"]
+    ci["GitHub Actions workflow"]
+  end
+
+  pages["GitHub Pages, static files only"]
+
+  subgraph browser["Your browser, nothing typed here leaves it"]
+    page["Page"]
+    docs["Docs pages"]
+    engineWeb["Engine, bundled into the page"]
+    hash["Address bar, the part after #"]
+    download["Saved YAML file"]
+  end
+
+  subgraph terminal["Your terminal or build"]
+    file["Saga file, YAML or JSON"]
+    cli["Command line"]
+    engineNode["Engine, the same code"]
+    report["Text or JSON report and exit code"]
+  end
+
+  samples --> build
+  build --> ci
+  ci -->|"publishes the built page and docs"| pages
+  pages -->|"HTML, CSS and one script, downloaded once"| page
+  pages --> docs
+  page -->|"saga text, failures, limits"| engineWeb
+  engineWeb -->|"results, runs, tested fixes"| page
+  page <-->|"replay link"| hash
+  page -->|"Save as file"| download
+  file --> cli
+  cli --> engineNode
+  engineNode --> cli
+  cli --> report
+```
+
+There is no arrow from the browser back to GitHub Pages or to any other host. The page's content security policy starts from `default-src 'none'` and has no `connect-src`, so its script cannot send a request anywhere.
+
+| Part | What it does | Code |
+| --- | --- | --- |
+| Engine | Reads the saga file, simulates one run, searches all combinations of failures, suggests and tests fixes, and words the results. No page code and no Node code. | `src/engine/` |
+| Page | The text box, the rules list, playback, the sequence diagram, the fix buttons, the replay link and the save button. | `src/web/` |
+| Command line | `check` and `replay`, with text or JSON output and exit codes. | `src/cli.ts` |
+| Docs pages | Plain HTML and CSS, no script. | `docs/` |
+| Sample sagas | Four broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
+| Build script | Bundles the engine, the command line and the page with esbuild, and copies the docs next to the page. | `build.mjs` |
+| GitHub Actions workflow | Type check, tests, sample checks, then publishing `dist/site` to GitHub Pages on a push to `main`. | `.github/workflows/ci.yml` |
+| GitHub Pages | Outside the project. Serves the built files. It never receives a saga. | not in this repository |
+
+### Main flows
+
+Finding failures on the page:
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Page as Page in the browser
+  participant Engine as Engine in the browser
+  User->>Page: Press Find failures
+  Page->>Engine: parseSaga(text)
+  Engine-->>Page: Saga, or an error that says what to fix
+  Page->>Engine: explore(saga, limits)
+  Note over Engine: Runs with 0 failures, then 1, then 2, up to the limit
+  Engine-->>Page: Exploration with the shortest plan per rule
+  Page->>Engine: simulate(saga, shortest plan)
+  Engine-->>Page: Run with its trace
+  Page-->>User: Rules, coverage sentence, playback and diagram
+  Page->>Engine: suggestFixes(saga, plan, rule, limits)
+  Note over Engine: Keeps changes that stop this plan, then searches again with each
+  Engine-->>Page: Tested fixes
+  User->>Page: Press Apply and run again
+  Page->>Engine: editText(text, edits)
+  Engine-->>Page: New saga text
+  Page->>Engine: explore(new saga, limits)
+  Engine-->>Page: New exploration
+  Page-->>User: Before and after, rule by rule
+```
+
+Checking a design in a build:
+
+```mermaid
+sequenceDiagram
+  participant Build as Build or terminal
+  participant CLI as Command line
+  participant Engine
+  Build->>CLI: sagabreak check order-saga.yaml --strict
+  CLI->>CLI: Read the file or standard input
+  CLI->>Engine: parseSaga(text)
+  alt The file is wrong
+    Engine-->>CLI: SagaError
+    CLI-->>Build: Message and exit code 2
+  else The file is fine
+    CLI->>Engine: explore(saga, limits)
+    Engine-->>CLI: Exploration
+    opt With --fixes
+      CLI->>Engine: suggestFixes for each broken rule
+      Engine-->>CLI: Tested fixes
+    end
+    CLI-->>Build: Report, then exit 1 if a rule broke, 3 if stopped early, else 0
+  end
+```
+
+### Data model
+
+There is no database. These are the structures the engine works with. The names are the ones in `src/engine/`.
+
+```mermaid
+erDiagram
+  SAGA ||--|{ STEP : "steps"
+  SAGA ||--|{ RULE : "rules"
+  SAGA ||--|{ STATE_ENTRY : "initial"
+  SAGA ||--o| OTHER_SAGA : "other"
+  OTHER_SAGA ||--|{ STEP : "steps"
+  STEP ||--|{ EFFECT : "effects"
+  STEP ||--o{ EFFECT : "undo"
+  PLANNED_FAULT }o--|| STEP : "step"
+  RUN ||--|{ TRACE_EVENT : "trace"
+  RUN ||--|{ DELIVERY : "deliveries"
+  RUN ||--|{ STATE_ENTRY : "state"
+  EXPLORATION ||--|{ RULE_RESULT : "rules"
+  RULE_RESULT }o--|| RULE : "id"
+  RULE_RESULT ||--o{ PLANNED_FAULT : "shortest"
+  TESTED_FIX ||--|{ EDIT : "edits"
+  TESTED_FIX ||--|| EXPLORATION : "after"
+
+  SAGA {
+    string name
+    list services
+    string deadLetters
+    string onOrchestratorCrash
+    list faults
+    number maxFaults
+    number maxRuns
+  }
+  OTHER_SAGA {
+    string name
+  }
+  STEP {
+    string id
+    string service
+    boolean idempotent
+    boolean undoIdempotent
+    number retries
+    number undoRetries
+    boolean canFail
+    boolean outbox
+    string onTimeout
+    condition requires
+  }
+  EFFECT {
+    string key
+    string op
+    value value
+  }
+  RULE {
+    string id
+    string text
+    list reads
+    function holds
+  }
+  STATE_ENTRY {
+    string key
+    value value
+  }
+  PLANNED_FAULT {
+    string step
+    string action
+    number attempt
+    string fault
+  }
+  RUN {
+    string outcome
+    number size
+    list unused
+  }
+  TRACE_EVENT {
+    string from
+    string to
+    string label
+    string detail
+    string tone
+    boolean lost
+    string fault
+    string step
+    list changed
+    map state
+  }
+  DELIVERY {
+    string address
+    list faults
+  }
+  EXPLORATION {
+    number runs
+    list runsByFaults
+    number maxFaults
+    number maxRuns
+    boolean complete
+    number fullyExplored
+    boolean withOther
+  }
+  RULE_RESULT {
+    string id
+    string text
+    number broken
+  }
+  TESTED_FIX {
+    string pattern
+    string title
+    string why
+    boolean clears
+  }
+  EDIT {
+    string set
+    string step
+    string key
+    value value
+    string after
+  }
+```
+
+A `STATE_ENTRY` is one entry of a map from `service.field` to a number, a word, or true or false. A plan is a list of `PLANNED_FAULT`. An `EDIT` is one of four shapes, chosen by `set`, and uses only the fields that shape needs.
+
+Where state is kept:
+
+| What | Where | How long |
+| --- | --- | --- |
+| The saga, the search result and the run being played | Memory of the page or of the command | Until the tab or the command ends |
+| A run to replay | The part of the address after `#`: a sample name or the saga text in base64, the limits, the rule and the plan | As long as the link exists. A browser does not send this part to a server. |
+| A saved saga | A file your browser downloads when you press **Save as file** | Yours to keep |
+
+The page does not use cookies, `localStorage` or any other browser storage.
+
+File formats:
+
+| Format | Read or written | By |
+| --- | --- | --- |
+| Saga file, YAML or JSON (see [File format](#file-format)) | Read | Page and command line |
+| Saga file, YAML | Written | **Save as file** on the page. Fix edits change the text in place and keep comments. |
+| Plan text, such as `charge-card:do:1=lost-reply` | Read and written | `--plan`, the replay link, and reports |
+| Report as text or JSON | Written to standard output | Command line |
+
+### Design decisions
+
+- **One engine for the page and the command line.** Both give the same answer for the same file, and the engine can be tested without a browser.
+- **No server.** A saga can describe an unreleased design, so it stays on your machine. The page is static files, and its security policy blocks requests from its script.
+- **No clock and no randomness.** A run is decided by the saga and the plan alone, so a link or a `--plan` always replays the same run.
+- **Search by number of failures, fewest first.** The first plan found for a rule is then the shortest one, and the result can say exactly which levels were covered.
+- **A failure is only added after the last one in the run.** Each combination is tried once, which keeps the run count honest and small.
+- **A run limit, and a coverage sentence with every result.** The search cannot run away, and "no rule broke" is never shown without how much was tried.
+- **Unknown keys are errors.** A misspelt `idempotent` would otherwise turn a protection off without a word.
+- **A fix is tested before it is shown.** It must stop the plan in front of you, and the whole search is run again with it, so a fix that breaks the rule another way is shown as such.
+- **Fix edits change the text, not a rebuilt file.** Comments and layout in your saga survive.
+- **The second saga runs whole inside one gap.** That finds dirty reads within the default limits. Full step-by-step interleaving is left out and listed under [Limits](#limits).
+
 ## Quick start
 
 On the page, pick a sample, press **Find failures**, choose a broken rule and step through it. Each suggested fix has already been tried. **Apply and run again** changes your saga and compares the results. **Save as file** downloads the saga in the box as a YAML file. The file is made in your browser. **Copy link to this run** gives a link that replays the same run.

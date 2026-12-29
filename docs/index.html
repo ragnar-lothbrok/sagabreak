@@ -52,6 +52,7 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
   <li><b>Command line</b><br>The same search for a terminal or a build. See the <a href="cli.html">command line</a>.</li>
 </ol>
 <p>The page and the command line share the engine, so they give the same answers. There is no server. The services, the queue and the failures are all simulated in memory.</p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak#architecture-and-design">README</a> has the architecture diagram, the main flows, the data model and the design decisions.</p>
 
 <h2>What it cannot tell you</h2>
 <p class="note">No failure found is not proof. It means that no rule broke in the runs that were counted, on the model you wrote. If a real service behaves differently from the model, the result does not apply to it.</p>
