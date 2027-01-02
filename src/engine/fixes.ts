@@ -1,7 +1,7 @@
 import { explore, type Exploration, type Limits } from './explore.ts';
 import { editSaga, type Edit } from './format.ts';
 import { simulate } from './simulate.ts';
-import type { PlannedFault, Saga } from './types.ts';
+import type { PlannedFault, Saga, Step } from './types.ts';
 
 export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log';
 export interface Fix {
@@ -19,10 +19,21 @@ export interface TestedFix extends Fix {
 
 /** Every single change this tool knows how to suggest for the saga. */
 export function candidates(saga: Saga): Fix[] {
+  return [
+    ...forSteps(saga, saga.steps, saga.style === 'orchestration'),
+    // Its settings only matter when its messages can fail.
+    ...(saga.other?.failures ? forSteps(saga, saga.other.steps, true) : []),
+    ...sameOrder(saga),
+    ...forFile(saga),
+  ];
+}
+
+function forSteps(saga: Saga, steps: Step[], orchestrated: boolean): Fix[] {
   const out: Fix[] = [];
-  const lastCanFail = saga.steps.map((s) => s.canFail).lastIndexOf(true);
-  const replay: Edit[] = saga.deadLetters === 'leave' ? [{ set: 'deadLetters', value: 'replay' }] : [];
-  saga.steps.forEach((s, i) => {
+  const lastCanFail = steps.map((s) => s.canFail).lastIndexOf(true);
+  const reply = orchestrated ? 'answer' : 'event';
+  const replay = replayEdit(saga);
+  steps.forEach((s, i) => {
     const step = s.id;
     if (!s.idempotent) out.push({
       pattern: 'idempotency key', title: `Give ${step} an idempotency key`,
@@ -34,7 +45,7 @@ export function candidates(saga: Saga): Fix[] {
       why: `The undo checks the key first. It does nothing when there is nothing to undo, and it refuses a late ${step}.`,
       edits: [{ set: 'step', step, key: 'undoIdempotent', value: true }],
     });
-    if (s.undo && s.onTimeout === 'assume-failed') out.push({
+    if (orchestrated && s.undo && s.onTimeout === 'assume-failed') out.push({
       pattern: 'undo after a timeout', title: `Undo ${step} too when it never answers`,
       why: `No answer does not mean no change. The orchestrator sends the undo for ${step} as well, and the undo is safe when nothing was done.`,
       edits: [
@@ -43,7 +54,7 @@ export function candidates(saga: Saga): Fix[] {
         ...(s.idempotent ? [] : [{ set: 'step', step, key: 'idempotent', value: true } as Edit]),
       ],
     });
-    if (s.onTimeout !== 'wait') out.push({
+    if (orchestrated && s.onTimeout !== 'wait') out.push({
       pattern: 'retry', title: `Keep retrying ${step} until it answers`,
       why: `The orchestrator never guesses. It parks ${step} in the dead-letter queue and sends it again later, with a key so that a repeat is safe.`,
       edits: [
@@ -53,22 +64,46 @@ export function candidates(saga: Saga): Fix[] {
       ],
     });
     if (!s.outbox) out.push({
-      pattern: 'outbox', title: `Send the answer of ${step} through an outbox`,
-      why: `${s.service} saves its answer in the same commit as the change, so a crash or a lost message cannot swallow it.`,
+      pattern: 'outbox', title: `Send the ${reply} of ${step} through an outbox`,
+      why: `${s.service} saves its ${reply} in the same commit as the change, so a crash or a lost message cannot swallow it.`,
       edits: [{ set: 'step', step, key: 'outbox', value: true }],
     });
-    // Only offered with a second saga, which is what can see the change too early.
-    if (saga.other && s.undo && i < lastCanFail) out.push({
-      pattern: 'reorder', title: `Move ${step} after ${saga.steps[lastCanFail]!.id}`,
-      why: `Another saga can see what ${step} changed before this saga is sure to finish. After every step that can still say no, there is nothing left to take back. Check that the new order makes sense for your business.`,
-      edits: [{ set: 'move', step, after: saga.steps[lastCanFail]!.id }],
+    // Only offered when something can see the change too early: a second saga, or a rule that is checked all the time.
+    if ((saga.other || saga.rules.some((r) => r.always)) && s.undo && i < lastCanFail) out.push({
+      pattern: 'reorder', title: `Move ${step} after ${steps[lastCanFail]!.id}`,
+      why: `${saga.other ? 'Another saga' : 'Everyone else'} can see what ${step} changed before this saga is sure to finish. After every step that can still say no, there is nothing left to take back. Check that the new order makes sense for your business.`,
+      edits: [{ set: 'move', step, after: steps[lastCanFail]!.id }],
     });
     if (!s.undo && i < lastCanFail) out.push({
-      pattern: 'reorder', title: `Move ${step} after ${saga.steps[lastCanFail]!.id}`,
+      pattern: 'reorder', title: `Move ${step} after ${steps[lastCanFail]!.id}`,
       why: `${step} cannot be undone, so it should run after every step that can still say no. Check that the new order makes sense for your business.`,
-      edits: [{ set: 'move', step, after: saga.steps[lastCanFail]!.id }],
+      edits: [{ set: 'move', step, after: steps[lastCanFail]!.id }],
     });
   });
+  return out;
+}
+
+/** Two sagas that take the same things in opposite order can block each other. */
+function sameOrder(saga: Saga): Fix[] {
+  const theirs = saga.other?.steps ?? [];
+  const place = (service: string) => saga.steps.findIndex((s) => s.service === service);
+  const out: Fix[] = [];
+  theirs.forEach((a, i) => theirs.slice(i + 1).forEach((b) => {
+    if (place(b.service) < 0 || place(a.service) <= place(b.service)) return;
+    out.push({
+      pattern: 'reorder', title: `Move ${a.id} after ${b.id} in the other saga`,
+      why: `Both sagas then use ${b.service} before ${a.service}. Whoever is first there is first everywhere, so they cannot each hold what the other one needs.`,
+      edits: [{ set: 'move', step: a.id, after: b.id }],
+    });
+  }));
+  return out;
+}
+
+const replayEdit = (saga: Saga): Edit[] => (saga.deadLetters === 'leave' ? [{ set: 'deadLetters', value: 'replay' }] : []);
+
+function forFile(saga: Saga): Fix[] {
+  const out: Fix[] = [];
+  const replay = replayEdit(saga);
   if (saga.onOrchestratorCrash === 'forget') out.push({
     pattern: 'durable log', title: 'Keep the orchestrator\'s progress in a durable log',
     why: 'The orchestrator writes each message and each answer to storage that survives a crash. After a restart it reads the log and carries on, instead of leaving the saga half done.',
@@ -91,9 +126,8 @@ const brokenCount = (e: Exploration) => e.rules.filter((r) => r.shortest).length
  * with the same limits. Pairs are tried when no single change is enough.
  */
 export function suggestFixes(saga: Saga, plan: PlannedFault[], ruleId: string, limits: Limits = {}, most = 4): TestedFix[] {
-  const rule = saga.rules.find((r) => r.id === ruleId);
-  if (!rule) return [];
-  const works = (f: Fix) => rule.holds(simulate(editSaga(saga, f.edits), plan, false).state);
+  if (!saga.rules.some((r) => r.id === ruleId)) return [];
+  const works = (f: Fix) => !simulate(editSaga(saga, f.edits), plan, false).broken.includes(ruleId);
   const singles = candidates(saga);
   let found = singles.filter(works);
   if (!found.length) {

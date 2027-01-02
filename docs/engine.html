@@ -42,25 +42,26 @@ for (const rule of result.rules) {
 <tr><td><code>ROOT_KEYS</code>, <code>STEP_KEYS</code></td><td>The keys allowed at the top of a file and in a step.</td></tr>
 <tr><td><code>OTHER_KEYS</code>, <code>OTHER_STEP_KEYS</code></td><td>The keys allowed in the other saga and in its steps.</td></tr>
 <tr><td><code>FAULTS</code></td><td>The nine failure names, in the order they are tried.</td></tr>
-<tr><td><code>OTHER_STARTS</code></td><td>The word used in a plan to say where the other saga starts. It is not a failure.</td></tr>
+<tr><td><code>OTHER_STARTS</code>, <code>OTHER_STEP</code></td><td>The words used in a plan to place all of the other saga, or its next message. They are not failures.</td></tr>
+<tr><td><code>RULE_KEYS</code></td><td>The keys allowed in a rule.</td></tr>
 </table></div>
 
 <h2>Running one saga</h2>
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
-<tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. A plan entry with <code>OTHER_STARTS</code> places the other saga just before that message.  Without one it runs after the first saga is over. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, and the <code>unused</code> failures. The same saga and plan always give the same run.</td></tr>
-<tr><td><code>brokenRules(saga, state)</code></td><td>The ids of the rules that do not hold in a final state.</td></tr>
+<tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. A plan entry with <code>OTHER_STARTS</code> places the other saga just before that message, and one with <code>OTHER_STEP</code> places its next message. Whatever is not placed runs after the first saga is over. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, the <code>unused</code> failures, the ids of the <code>broken</code> rules, and for rules that are checked all the time the <code>moments</code> at which they first broke. The same saga and plan always give the same run.</td></tr>
+<tr><td><code>isMarker(entry)</code></td><td>True for a plan entry that places the other saga and is not a failure.</td></tr>
 <tr><td><code>parsePlan(text)</code></td><td>Reads a plan such as <code>charge-card:do:1=lost-reply</code> into a list of failures.</td></tr>
 <tr><td><code>formatPlan(plan)</code></td><td>Writes a list of failures back as text.</td></tr>
 <tr><td><code>addressOf(step, action, attempt)</code></td><td>The name of one message, such as <code>charge-card:do:1</code>.</td></tr>
 <tr><td><code>faultCount(plan)</code></td><td>How many entries of a plan are failures. The start of the other saga is not counted.</td></tr>
-<tr><td><code>ORCHESTRATOR</code>, <code>DEAD_LETTERS</code>, <code>OTHER_SAGA</code></td><td>The names used in a trace for the orchestrator, the dead-letter queue and the other saga.</td></tr>
+<tr><td><code>ORCHESTRATOR</code>, <code>DEAD_LETTERS</code>, <code>OTHER_SAGA</code>, <code>CALLER</code></td><td>The names used in a trace for the orchestrator, the dead-letter queue, the other saga, and whoever started a choreography.</td></tr>
 </table></div>
 
 <h2>Searching</h2>
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
-<tr><td><code>explore(saga, limits?)</code></td><td>Runs every combination of failures up to <code>limits.maxFaults</code>, stopping at <code>limits.maxRuns</code>. Returns an <code>Exploration</code>: per rule the number of runs that broke it and the <code>shortest</code> plan, plus <code>runs</code>, <code>runsByFaults</code>, <code>complete</code>, <code>fullyExplored</code> and <code>withOther</code>. When the saga has an <code>other</code> saga, every combination is also run with the other saga started at each point it could start.</td></tr>
+<tr><td><code>explore(saga, limits?)</code></td><td>Runs every combination of failures up to <code>limits.maxFaults</code>, stopping at <code>limits.maxRuns</code>. Returns an <code>Exploration</code>: per rule the number of runs that broke it and the <code>shortest</code> plan, plus <code>runs</code>, <code>runsByFaults</code>, <code>complete</code>, <code>fullyExplored</code>, <code>withOther</code> and <code>otherMode</code>. When the saga has an <code>other</code> saga, every combination is also run with the other saga started at each point it could start.</td></tr>
 <tr><td><code>candidates(saga)</code></td><td>Every single change the tool knows how to suggest for this saga, untested.</td></tr>
 <tr><td><code>suggestFixes(saga, plan, ruleId, limits?, most = 4)</code></td><td>The changes that stop this plan from breaking this rule. Each one comes with the result of the full search run again (<code>after</code>) and whether the rule then held (<code>clears</code>).</td></tr>
 </table></div>
@@ -69,10 +70,10 @@ for (const rule of result.rules) {
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
 <tr><td><code>describeCoverage(exploration)</code></td><td>One sentence on how much was explored. Show it with every result.</td></tr>
-<tr><td><code>describePlan(plan)</code></td><td>A plan in plain words, such as "charge-card: answer lost, then charge-card (try 2): refused".</td></tr>
-<tr><td><code>describeFault(fault)</code></td><td>One failure in plain words.</td></tr>
-<tr><td><code>describeEnd(saga, run, ruleId)</code></td><td>The final values that a broken rule looked at.</td></tr>
-<tr><td><code>FAULT_NAMES</code></td><td>A short plain name for each failure.</td></tr>
+<tr><td><code>describePlan(plan, style?)</code></td><td>A plan in plain words, such as "charge-card: answer lost, then charge-card (try 2): refused".</td></tr>
+<tr><td><code>describeFault(fault, style?)</code></td><td>One failure in plain words.</td></tr>
+<tr><td><code>describeEnd(saga, run, ruleId)</code></td><td>The values that a broken rule looked at, at the end or when it first broke.</td></tr>
+<tr><td><code>FAULT_NAMES</code>, <code>EVENT_NAMES</code></td><td>A short plain name for each failure, and the ones that read differently in a choreography.</td></tr>
 <tr><td><code>count(n, one, many?)</code></td><td>A number with its noun, such as "1,084 runs".</td></tr>
 </table></div>
 

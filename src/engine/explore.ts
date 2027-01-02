@@ -1,5 +1,5 @@
-import { faultCount, simulate } from './simulate.ts';
-import { OTHER_STARTS, type PlannedFault, type Saga } from './types.ts';
+import { faultCount, isMarker, simulate } from './simulate.ts';
+import { OTHER_STARTS, OTHER_STEP, type OtherSaga, type PlannedFault, type Saga } from './types.ts';
 
 export interface RuleResult {
   id: string;
@@ -20,8 +20,10 @@ export interface Exploration {
   complete: boolean;
   /** The largest number of failures for which every combination was run. */
   fullyExplored: number;
-  /** True when the saga has a second saga, which was started at every point between two messages. */
+  /** True when the saga has a second saga. */
   withOther: boolean;
+  /** How the second saga was placed, and whether its messages could fail. Null without one. */
+  otherMode: Pick<OtherSaga, 'turns' | 'failures'> | null;
 }
 
 export interface Limits { maxFaults?: number; maxRuns?: number }
@@ -31,10 +33,11 @@ export interface Limits { maxFaults?: number; maxRuns?: number }
  * A failure is only added after the last one in the run, so each combination is
  * tried once. That is safe because a failure cannot change what came before it.
  *
- * With a second saga, each run also says where that saga starts: after the
- * first one is over, or just before one of its messages. A start point is only
- * chosen at or after the last failure, and later failures are only added at or
- * after the start point, so each pair of failures and start point is tried once.
+ * With a second saga, a plan also has markers that say where it runs. A marker
+ * goes just before a message of the first saga, never before the last entry of
+ * the plan, and later failures are only added from there on, including in the
+ * messages that the marker let the other saga send. What the markers leave over
+ * runs after the first saga. So each schedule with each set of failures is tried once.
  */
 export function explore(saga: Saga, limits: Limits = {}): Exploration {
   const maxFaults = limits.maxFaults ?? saga.maxFaults;
@@ -55,20 +58,22 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
       runsByFaults[n]!++;
       const run = simulate(saga, plan, false);
       saga.rules.forEach((rule, k) => {
-        if (rule.holds(run.state)) return;
+        if (!run.broken.includes(rule.id)) return;
         const b = best[k]!;
         b.broken++;
         if (!b.plan || (faultCount(plan) === faultCount(b.plan) && run.size < b.size)) { b.plan = plan; b.size = run.size; }
       });
       const last = plan[plan.length - 1];
-      const index = last ? run.deliveries.findIndex((d) => d.address === `${last.step}:${last.action}:${last.attempt}`) : -1;
-      // A failure may share its message with the start of the other saga, which runs just before it.
-      const start = last?.fault === OTHER_STARTS ? index : index + 1;
-      if (saga.other && !plan.some((p) => p.fault === OTHER_STARTS)) {
+      // After a marker, carry on from the first message it let the other saga send.
+      const start = !last ? 0 : isMarker(last) ? run.starts[run.starts.length - 1]! : run.deliveries.findIndex((d) => d.address === `${last.step}:${last.action}:${last.attempt}`) + 1;
+      if (run.otherLeft) {
         // Same number of failures, so these belong to the level being worked through.
         for (let i = start; i < run.deliveries.length; i++) {
+          if (!run.deliveries[i]!.main) continue;
+          // No point queueing more than could ever be run.
+          if (level.length > maxRuns) break;
           const [step, action, attempt] = run.deliveries[i]!.address.split(':') as [string, 'do' | 'undo', string];
-          level.push([...plan, { step, action, attempt: Number(attempt), fault: OTHER_STARTS }]);
+          level.push([...plan, { step, action, attempt: Number(attempt), fault: saga.other!.turns === 'step' ? OTHER_STEP : OTHER_STARTS }]);
         }
       }
       if (n >= maxFaults) continue;
@@ -77,7 +82,6 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
         if (!d.faults.length) continue;
         const [step, action, attempt] = d.address.split(':') as [string, 'do' | 'undo', string];
         for (const fault of d.faults) {
-          // No point queueing more than could ever be run.
           if (runs + next.length > maxRuns + level.length) break;
           next.push([...plan, { step, action, attempt: Number(attempt), fault }]);
         }
@@ -94,5 +98,6 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
     // Fewer failures than the limit may already be all that fit in the saga.
     fullyExplored: complete ? maxFaults : fullyExplored,
     withOther: !!saga.other,
+    otherMode: saga.other && { turns: saga.other.turns, failures: saga.other.failures },
   };
 }

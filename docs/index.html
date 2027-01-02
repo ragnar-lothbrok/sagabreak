@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Overview · sagabreak</title>
 <meta name="description" content="What sagabreak is, who it is for and how its parts fit together.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,7 +24,7 @@
 <h2>An example</h2>
 <p>Asha sends 30 to Ben. The saga takes the money from Asha, then gives it to Ben. The credit is tried once, and no answer is taken as a no.</p>
 <pre><code>Wallet transfer
-Explored 1,084 runs: every combination of up to 3 failures.
+Explored 1,352 runs: every combination of up to 3 failures.
 
 BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
         shortest: give-to-ben: answer lost
@@ -35,7 +35,9 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 <ul class="cards">
   <li><b>Reads your design</b>Services with their data, steps, compensations, retry limits and rules, in YAML or JSON.</li>
   <li><b>Injects nine kinds of failure</b>Refusals, duplicates, lost answers, service crashes before and after a commit, delays, outages and an orchestrator crash.</li>
-  <li><b>Runs a second saga on the same data</b>It is started at every point between two messages of the first, which finds money spent before it was taken back.</li>
+  <li><b>Runs a second saga on the same data</b>In one gap of the first, or taking turns with it. This finds money spent before it was taken back, and sagas that block each other.</li>
+  <li><b>With or without an orchestrator</b>One service in charge, or each service reacting to the event before it.</li>
+  <li><b>Checks rules all the way</b>At the end of a run, or after every commit.</li>
   <li><b>Finds the shortest failure</b>For each rule, the fewest failures that break it.</li>
   <li><b>Plays it back</b>One message at a time on a sequence diagram, with each service's data.</li>
   <li><b>Suggests and tests fixes</b>Idempotency key, outbox, retry, undo after a timeout, or a new step order.</li>
@@ -44,7 +46,12 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
   <li><b>Says what it covered</b>Every result states how many runs were explored.</li>
 </ul>
 
+<h2>How to use it</h2>
+<p><img src="diagrams/how-it-works.svg" width="1060" height="300" alt="Describe the saga, run it with failures, check the rules, show the shortest failure, test fixes, and repeat."></p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak#how-to-use-it">step-by-step guide</a> in the README takes you from an empty file to a checked design.</p>
+
 <h2>How the parts fit</h2>
+<p><img src="diagrams/architecture.svg" width="1060" height="560" alt="The page and the engine run in your browser. The command line uses the same engine. GitHub Pages only serves static files."></p>
 <ol class="flow">
   <li><b>Saga file</b><br>Your design, written once. See the <a href="format.html">file format</a>.</li>
   <li><b>Engine</b><br>Simulates one run, searches all combinations, tests fixes. See the <a href="engine.html">engine module</a>.</li>
@@ -56,7 +63,7 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 
 <h2>What it cannot tell you</h2>
 <p class="note">No failure found is not proof. It means that no rule broke in the runs that were counted, on the model you wrote. If a real service behaves differently from the model, the result does not apply to it.</p>
-<p>This version leaves out two sagas taking turns step by step, choreography (sagas without a central orchestrator), parallel steps, and rules about the middle of a saga. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
+<p>This version leaves out more than two sagas at once, choreographies that branch, parallel steps, and time limits measured in seconds. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
 
 <h2>Where the patterns come from</h2>
 <ul>

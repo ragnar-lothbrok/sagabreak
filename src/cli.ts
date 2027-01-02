@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
-  brokenRules, count, describeCoverage, describeEnd, describePlan, explore, formatPlan, LIMITS, parsePlan, parseSaga,
+  count, describeCoverage, describeEnd, describePlan, explore, formatPlan, LIMITS, parsePlan, parseSaga,
   SagaError, simulate, suggestFixes, type Run,
 } from './engine/index.ts';
 
@@ -18,7 +18,8 @@ Options for check
 
 A plan looks like "charge-card:do:1=lost-reply,charge-card:do:2=reject".
 When the file has an "other" saga, "charge-card:do:1=other-starts" runs it just
-before that message. Without it, the other saga runs after the first one is over.
+before that message, and "=other-step" sends only its next message there. What is
+not placed runs after the first saga is over.
 Use - as the file to read from standard input.
 
 Exit codes: 0 no rule broke, 1 a rule broke, 2 bad file or options, 3 stopped early (--strict).
@@ -58,12 +59,13 @@ function main(argv: string[]): number {
   if (command === 'replay') {
     const plan = parsePlan(values.get('--plan') ?? '');
     const run = simulate(saga, plan);
-    const broken = brokenRules(saga, run.state);
+    const broken = run.broken;
     if (flags.has('--json')) console.log(JSON.stringify({ plan: formatPlan(plan), outcome: run.outcome, broken, unused: run.unused, state: Object.fromEntries(run.state), trace: run.trace }, null, 2));
     else {
-      console.log(`${saga.name}: ${describePlan(plan)}\n`);
+      console.log(`${saga.name}: ${describePlan(plan, saga.style)}\n`);
       printTrace(run);
       if (run.unused.length) console.log(`\nThese failures never happened, because the message was not sent or could not fail that way: ${run.unused.join(', ')}`);
+      for (const [id, m] of run.moments) console.log(`\n${id} first broke at line ${Math.min(m.event + 1, run.trace.length)}.`);
       console.log(broken.length ? `\nBroken rules: ${broken.map((b) => `${b} (${describeEnd(saga, run, b)})`).join('; ')}` : '\nAll rules hold in this run.');
     }
     return broken.length ? 1 : 0;
@@ -83,10 +85,10 @@ function main(argv: string[]): number {
     for (const r of result.rules) {
       console.log(`${r.shortest ? 'BROKEN' : 'held  '}  ${r.id}: ${r.text}`);
       if (!r.shortest) continue;
-      console.log(`        shortest: ${describePlan(r.shortest)}`);
-      console.log(`        ends with: ${describeEnd(saga, simulate(saga, r.shortest, false), r.id)}`);
+      console.log(`        shortest: ${describePlan(r.shortest, saga.style)}`);
+      console.log(`        ${saga.rules.find((x) => x.id === r.id)!.always ? 'at that moment' : 'ends with'}: ${describeEnd(saga, simulate(saga, r.shortest, false), r.id)}`);
       console.log(`        broke in ${count(r.broken, 'run')}. Replay: --plan "${formatPlan(r.shortest)}"`);
-      for (const f of fixes.get(r.id) ?? []) console.log(`        fix (${f.pattern}): ${f.title}. ${f.clears ? 'This rule then held within the same limits.' : `This rule then breaks another way: ${describePlan(f.after.rules.find((x) => x.id === r.id)!.shortest!)}.`}`);
+      for (const f of fixes.get(r.id) ?? []) console.log(`        fix (${f.pattern}): ${f.title}. ${f.clears ? 'This rule then held within the same limits.' : `This rule then breaks another way: ${describePlan(f.after.rules.find((x) => x.id === r.id)!.shortest!, saga.style)}.`}`);
     }
     console.log(failed.length ? `\n${count(failed.length, 'rule')} of ${result.rules.length} can break.` : '\nNo rule broke in these runs. That is not proof: it covers this model within these limits.');
   }

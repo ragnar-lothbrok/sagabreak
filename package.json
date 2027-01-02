@@ -37,14 +37,17 @@
     "prepare": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "dev": "node build.mjs --serve"
+    "dev": "node build.mjs --serve",
+    "diagrams": "node docs/diagrams/make.mjs"
   },
   "dependencies": {
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",
+    "jsdom": "^29.1.1",
     "typescript": "^5.9.3"
   }
 }

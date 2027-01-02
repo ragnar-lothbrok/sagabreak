@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brokenRules, describeCoverage, describePlan, editSaga, editText, explore, faultCount, FAULTS, formatPlan, OTHER_SAGA, parsePlan, parseSaga, simulate, suggestFixes, type Saga } from '../src/engine/index.ts';
+import { describeCoverage, describePlan, editSaga, editText, explore, faultCount, FAULTS, formatPlan, OTHER_SAGA, parsePlan, parseSaga, simulate, suggestFixes, type Saga } from '../src/engine/index.ts';
 import { sample, sampleText, tiny } from './helpers.ts';
 
 const shortest = (saga: Saga, rule: string, limits = {}) => {
@@ -32,6 +32,13 @@ test('the bad samples fail with the expected shortest sequence', () => {
       'no-money-made-or-lost': 'give-to-ben:do:1=lost-reply',
       'never-stuck': 'give-to-ben:do:1=reject,take-from-asha:undo:1=outage',
     },
+    trip: { 'someone-gets-the-trip': 'my-room:do:1=other-step,my-car:do:1=other-step', 'never-overbooked': null },
+    course: {
+      'paid-means-pass': null,
+      'charged-once': 'take-fee:do:1=duplicate',
+      'no-pass-before-payment': '',
+      'never-stuck': 'hold-place:do:1=lost-reply',
+    },
     spend: {
       'ben-never-overdrawn': 'charge-asha:do:1=other-starts,charge-asha:do:1=reject',
       'no-money-made-or-lost': null,
@@ -46,19 +53,19 @@ test('the bad samples fail with the expected shortest sequence', () => {
 });
 
 test('the shortest sequence really is minimal: dropping any failure makes the rule hold', () => {
-  for (const name of ['order', 'travel', 'wallet', 'spend']) {
+  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course']) {
     const saga = sample(name);
     for (const r of explore(saga).rules) if (r.shortest) {
-      assert.ok(brokenRules(saga, simulate(saga, r.shortest).state).includes(r.id));
+      assert.ok(simulate(saga, r.shortest).broken.includes(r.id));
       r.shortest.forEach((_, i) => {
         const less = r.shortest!.filter((_, k) => k !== i);
-        assert.ok(!brokenRules(saga, simulate(saga, less).state).includes(r.id), `${name} ${r.id} without failure ${i}`);
+        assert.ok(!simulate(saga, less).broken.includes(r.id), `${name} ${r.id} without failure ${i}`);
       });
     }
   }
 });
 
-for (const name of ['order', 'travel', 'wallet', 'spend']) test(`${name}-fixed passes within the same limits, and one failure deeper`, () => {
+for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course']) test(`${name}-fixed passes within the same limits, and one failure deeper`, () => {
   const saga = sample(`${name}-fixed`);
   const bad = sample(name);
   assert.deepEqual([saga.maxFaults, saga.maxRuns, saga.faults], [bad.maxFaults, bad.maxRuns, bad.faults]);
@@ -142,7 +149,7 @@ test('coverage says when the run limit stopped the search', () => {
 });
 
 test('suggested fixes stop the sequence, and edits to the text match edits to the model', () => {
-  for (const name of ['order', 'travel', 'wallet', 'spend']) {
+  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course']) {
     let text = sampleText(name);
     let rounds = 0;
     for (;;) {
@@ -153,7 +160,7 @@ test('suggested fixes stop the sequence, and edits to the text match edits to th
       const [fix] = suggestFixes(saga, hit.shortest!, hit.id);
       assert.ok(fix, `${name} ${hit.id} has a fix`);
       const next = editText(text, fix.edits);
-      assert.ok(!brokenRules(parseSaga(next), simulate(parseSaga(next), hit.shortest!).state).includes(hit.id));
+      assert.ok(!simulate(parseSaga(next), hit.shortest!).broken.includes(hit.id));
       assert.deepEqual(explore(parseSaga(next)), explore(editSaga(saga, fix.edits)));
       assert.ok(next.includes(text.split('\n')[0]!), 'comments are kept');
       text = next;

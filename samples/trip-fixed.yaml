@@ -1,0 +1,54 @@
+# The same two travellers, but both book the room first. Whoever gets the room
+# also gets the car.
+name: The last room and the last car (fixed)
+
+services:
+  hotel: { rooms: 1 }
+  cars:  { free: 1 }
+
+deadLetters: replay
+
+steps:
+  - id: my-room
+    service: hotel
+    do: rooms -= 1
+    undo: rooms += 1
+    requires: hotel.rooms >= 1
+    idempotent: true
+    undoIdempotent: true
+    canFail: false
+    onTimeout: wait
+
+  - id: my-car
+    service: cars
+    do: free -= 1
+    undo: free += 1
+    requires: cars.free >= 1
+    idempotent: true
+    undoIdempotent: true
+    canFail: false
+    onTimeout: wait
+
+other:
+  name: Another traveller
+  turns: step
+  steps:
+    - id: their-room
+      service: hotel
+      do: rooms -= 1
+      undo: rooms += 1
+      requires: hotel.rooms >= 1
+    - id: their-car
+      service: cars
+      do: free -= 1
+      undo: free += 1
+      requires: cars.free >= 1
+
+rules:
+  - id: someone-gets-the-trip
+    then: saga.outcome == completed or other.outcome == completed
+  - id: never-overbooked
+    check: always
+    then: hotel.rooms >= 0 and cars.free >= 0
+
+limits: { maxFaults: 2 }

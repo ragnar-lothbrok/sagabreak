@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>File format · sagabreak</title>
 <meta name="description" content="Every key of a sagabreak saga file, with defaults and limits.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -52,6 +52,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <div class="scroll"><table>
 <tr><th>Key</th><th>Needed</th><th>Meaning</th></tr>
 <tr><td><code>name</code></td><td>no</td><td>A title for reports. The default is "Untitled saga".</td></tr>
+<tr><td><code>style</code></td><td>no</td><td><code>orchestration</code> (the default) or <code>choreography</code>. See <a href="format.html#style">Choreography</a>.</td></tr>
 <tr><td><code>services</code></td><td>yes</td><td>Each service with its fields and their starting values. A value is a number, a word, or true or false. <code>saga</code> cannot be a service name.</td></tr>
 <tr><td><code>steps</code></td><td>yes</td><td>The steps, run in the order written.</td></tr>
 <tr><td><code>rules</code></td><td>yes</td><td>What must be true when the saga has ended.</td></tr>
@@ -80,30 +81,41 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 </table></div>
 
 <h2>Rules</h2>
-<p>A rule has an <code>id</code>, a <code>then</code> condition, and an optional <code>when</code> condition. With <code>when</code>, the rule only applies in runs where that condition is true.</p>
+<p>A rule has an <code>id</code>, a <code>then</code> condition, an optional <code>when</code> condition, and an optional <code>check</code>. With <code>when</code>, the rule only applies in runs where that condition is true.</p>
 <pre><code>rules:
   - id: paid-means-reserved
     when: payments.charged &gt; 0
     then: stock.reserved == 1
   - id: never-stuck
     then: saga.outcome != stuck</code></pre>
-<p>Conditions read fields as <code>service.field</code>. They can use <code>and</code>, <code>or</code>, <code>not</code>, the comparisons <code>== != &lt; &gt; &lt;= &gt;=</code>, <code>+</code>, <code>-</code> and brackets. <code>saga.outcome</code> is <code>completed</code>, <code>rolled_back</code> or <code>stuck</code>. Rules are checked once, at the end of a run, after any late messages have arrived.</p>
+<p>Conditions read fields as <code>service.field</code>. They can use <code>and</code>, <code>or</code>, <code>not</code>, the comparisons <code>== != &lt; &gt; &lt;= &gt;=</code>, <code>+</code>, <code>-</code> and brackets. <code>saga.outcome</code> is <code>completed</code>, <code>rolled_back</code> or <code>stuck</code>. A rule is checked at the end of a run, after any late messages have arrived.</p>
+<p>With <code>check: always</code> it is also checked on the starting data and after every commit. Use it for what must never happen, such as a parcel sent before it is paid. Such a rule cannot read <code>saga.outcome</code>, which does not exist yet while the saga is running. The default is <code>check: end</code>.</p>
+
+<h2 id="style">Choreography</h2>
+<p><img src="diagrams/two-styles.svg" width="1060" height="500" alt="Left: an orchestrator asks each service. Right: each service reacts to the event of the one before it."></p>
+<p>With <code>style: choreography</code> there is no orchestrator. Each service starts when it hears the event of the service before it. A refusal travels back the same way, and each earlier service undoes its own step. A message that was not confirmed is delivered again, up to <code>retries</code> more times. Nobody waits for an answer, so a lost event ends the saga as stuck unless the step has an <code>outbox</code>.</p>
+<p><code>onTimeout</code> is refused in the steps of a choreography, and <code>orchestrator-crash</code> is never tried.</p>
 
 <h2 id="other">A second saga</h2>
-<p><code>other</code> has a <code>name</code> (optional) and <code>steps</code>. Its steps take only <code>id</code>, <code>service</code>, <code>do</code>, <code>undo</code> and <code>requires</code>, because the other saga runs without failures of its own. Step ids must be unique across both sagas.</p>
+<p><img src="diagrams/two-sagas.svg" width="1060" height="430" alt="Two travellers want the last room and the last car. Taking turns, each takes half and both give up."></p>
+<div class="scroll"><table>
+<tr><th>Key</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>"Other saga"</td><td>For reports.</td></tr>
+<tr><td><code>turns</code></td><td><code>whole</code></td><td><code>whole</code>: it runs from start to finish at every point between two messages of the first saga, and once after it. <code>step</code>: every order of the messages of both sagas is tried.</td></tr>
+<tr><td><code>failures</code></td><td><code>false</code></td><td>With <code>true</code>, failures are injected into its messages as well, and its steps may use every step key.</td></tr>
+<tr><td><code>steps</code></td><td>needed</td><td>Its steps. Without <code>failures</code> they take only <code>id</code>, <code>service</code>, <code>do</code>, <code>undo</code> and <code>requires</code>. Step ids must be unique across both sagas.</td></tr>
+</table></div>
 <pre><code>other:
-  name: Ben buys a gift card
+  name: Another traveller
+  turns: step
   steps:
-    - id: take-from-ben
-      service: ben
-      do: balance -= 50
-      undo: balance += 50
-      requires: ben.balance &gt;= 50
-    - id: sell-card
-      service: shop
-      do: takings += 50; cards += 1</code></pre>
-<p>The search starts the other saga at every point between two messages of the first saga, and once after the first saga is over. Each time it runs from start to finish. When one of its steps is refused, it undoes its earlier steps. Rules can read <code>other.outcome</code>, which is <code>completed</code> or <code>rolled_back</code>.</p>
-<p>This finds dirty reads: the other saga acts on a change that the first saga later takes back. It does not cover two sagas taking turns step by step, or more than two sagas.</p>
+    - id: their-car
+      service: cars
+      do: free -= 1
+      undo: free += 1
+      requires: cars.free &gt;= 1</code></pre>
+<p><code>whole</code> finds dirty reads: the other saga acts on a change that the first saga later takes back. <code>step</code> also finds sagas that block each other. Both <code>step</code> and <code>failures</code> need many more runs, so lower <code>maxFaults</code> if the search stops early.</p>
+<p>Rules can read <code>other.outcome</code>, which has the same values as <code>saga.outcome</code>. The second saga always has its own orchestrator.</p>
 
 <h2 id="failures">Failures</h2>
 <div class="scroll"><table>
@@ -116,7 +128,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>delay-short</code></td><td>The message arrives just after the next one has been handled.</td></tr>
 <tr><td><code>delay-long</code></td><td>The message arrives after the saga has ended.</td></tr>
 <tr><td><code>outage</code></td><td>The service is down for this message on every try.</td></tr>
-<tr><td><code>orchestrator-crash</code></td><td>The service did the work and its answer arrived, but the orchestrator crashes before it writes the answer to its log. What follows depends on <code>onOrchestratorCrash</code>.</td></tr>
+<tr><td><code>orchestrator-crash</code></td><td>Not in a choreography. The service did the work and its answer arrived, but the orchestrator crashes before it writes the answer to its log. What follows depends on <code>onOrchestratorCrash</code>.</td></tr>
 </table></div>
 
 <h2>Size limits</h2>
@@ -131,7 +143,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 </table></div>
 
 <h2>Samples</h2>
-<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has four broken sagas (an order, a trip, a wallet transfer, and a transfer with a second saga on the same balance) and a fixed version of each. All the data in them is invented.</p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has six broken sagas (an order, a trip with a flight, a wallet transfer, a transfer while the money is being spent, two travellers taking turns, and a course without an orchestrator) and a fixed version of each. All the data in them is invented.</p>
 </main>
 <footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
 </body>

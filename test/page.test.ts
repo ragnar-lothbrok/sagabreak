@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { JSDOM } from 'jsdom';
+import { sampleText } from './helpers.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+// Bundled here, so the test never looks at an old dist/.
+const script = (await build({ absWorkingDir: root, entryPoints: ['src/web/main.ts'], bundle: true, write: false, format: 'iife', target: 'es2022', loader: { '.yaml': 'text' }, logLevel: 'silent' })).outputFiles[0]!.text;
+const html = readFileSync(new URL('../src/web/index.html', import.meta.url), 'utf8');
+
+async function open(hash = '') {
+  const dom = new JSDOM(html, { url: `https://example.test/${hash}`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  const saved: { name: string; text: Promise<string> }[] = [];
+  let blob: Blob;
+  // The few things jsdom does not have.
+  Object.assign(w, { TextEncoder, TextDecoder, Blob });
+  w.Element.prototype.scrollIntoView = () => {};
+  w.URL.createObjectURL = (b) => { blob = b as Blob; return 'blob:test'; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { saved.push({ name: this.download, text: blob.text() }); };
+  const errors: unknown[] = [];
+  w.addEventListener('error', (e) => errors.push(e.error));
+  w.eval(script);
+  const $ = (id: string) => w.document.getElementById(id)!;
+  const text = (id: string) => $(id).textContent!;
+  const until = async (what: string, ok: () => boolean) => {
+    for (let i = 0; i < 1200; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 25)); }
+    assert.fail(`The page never showed: ${what}`);
+  };
+  const button = (label: string) => [...w.document.querySelectorAll('button')].find((b) => b.textContent === label)!;
+  const choose = (id: string, value: string) => { const s = $(id) as HTMLSelectElement; s.value = value; s.dispatchEvent(new w.Event('change')); };
+  const settled = () => until('tested fixes', () => /Explored|Stopped/.test(text('coverage')) && !/Trying changes/.test(text('fixes')));
+  await settled();
+  return { w, $, text, until, button, choose, settled, saved, errors, close: () => { assert.deepEqual(errors, []); w.close(); } };
+}
+
+test('the page opens with a result, plays it back and applies a fix', async () => {
+  const p = await open('#sample=wallet');
+  assert.match(p.text('coverage'), /Explored [\d,]+ runs: every combination of up to 3 failures\. 2 of 2 rules can break\./);
+  assert.match(p.text('verdict'), /no-money-made-or-lost is broken \(asha\.balance is 100, ben\.balance is 50\)/);
+  const before = p.text('position');
+  p.$('next').click();
+  assert.notEqual(p.text('position'), before);
+  assert.ok(p.$('diagram').querySelectorAll('g.ev').length > 5);
+  p.button('Apply and run again').click();
+  await p.until('the comparison', () => !p.$('compare').hidden);
+  assert.match(p.text('compare'), /Applied: Keep retrying give-to-ben until it answers/);
+  assert.match(p.text('compare'), /broke before, held in every run now/);
+  p.close();
+});
+
+test('the saved file is exactly what is in the box', async () => {
+  const p = await open('#sample=wallet-fixed');
+  p.$('save').click();
+  assert.equal(p.saved[0]!.name, 'wallet-transfer-fixed.yaml');
+  assert.equal(await p.saved[0]!.text, sampleText('wallet-fixed'));
+  p.close();
+});
+
+test('a mistake in the text is shown, and editing warns that the results are old', async () => {
+  const p = await open('#sample=wallet');
+  const box = p.$('text') as HTMLTextAreaElement;
+  box.value = box.value.replace('idempotent: true', 'idempotant: true');
+  box.dispatchEvent(new p.w.Event('input'));
+  assert.match(p.text('coverage'), /You changed the saga/);
+  assert.equal(p.text('fixes'), '');
+  p.$('find').click();
+  await p.until('the error', () => !p.$('error').hidden);
+  assert.match(p.text('error'), /unknown key "idempotant"/);
+  assert.equal(p.$('play').hidden, true);
+  p.close();
+});
+
+test('a link opens the same run, and a damaged one says so', async () => {
+  const plan = 'my-room:do:1=other-step,my-car:do:1=other-step';
+  const p = await open(`#sample=trip&failures=1&runs=1000&plan=${plan}`);
+  assert.match(p.text('plan'), /the other saga sends a message just before my-room/);
+  assert.match(p.text('verdict'), /someone-gets-the-trip is broken/);
+  assert.ok(p.w.location.hash.includes(plan));
+  p.close();
+  const dom = new JSDOM(html, { url: 'https://example.test/#saga=@@@', runScripts: 'outside-only' });
+  Object.assign(dom.window, { TextEncoder, TextDecoder });
+  dom.window.eval(script);
+  assert.match(dom.window.document.getElementById('error')!.textContent!, /damaged/);
+  dom.window.close();
+});
+
+test('a choreography is drawn and worded without an orchestrator', async () => {
+  const p = await open('#sample=course&plan=hold-place:do:1=lost-reply');
+  const lanes = [...p.$('diagram').querySelectorAll('.heads text')].map((t) => t.textContent);
+  assert.deepEqual(lanes, ['caller', 'course', 'bank', 'mail']);
+  assert.match(p.text('plan'), /hold-place: event lost/);
+  assert.doesNotMatch(p.text('diagram') + p.text('now') + p.text('plan'), /orchestrator/i);
+  // An "always" rule names the message at which it first broke.
+  p.choose('sample', 'course-fixed');
+  await p.until('the fixed sample', () => /No rule broke/.test(p.text('coverage')));
+  p.close();
+});
+
+test('every sample in the list opens', async () => {
+  const p = await open('#sample=wallet&failures=1');
+  const names = [...(p.$('sample') as HTMLSelectElement).options].map((o) => o.value).filter(Boolean);
+  assert.equal(names.length, 12);
+  for (const name of names) {
+    const r = await open(`#sample=${name}&failures=1&runs=1000`);
+    assert.equal(r.$('error').hidden, true, name);
+    assert.equal(/can break/.test(r.text('coverage')), !name.endsWith('-fixed'), name);
+    r.close();
+  }
+  p.close();
+});

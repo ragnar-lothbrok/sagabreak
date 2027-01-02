@@ -38,6 +38,8 @@ test('mistakes are reported in plain words', () => {
     [file({ services: '{ a: { __proto__x: 0 } }' }), /cannot be a field name/],
     [file({ extra: 'faults: [gremlins]' }), /must be one of/],
     ['services: { a: { n: 0 } }\nsteps: []', /at least one entry/],
+    [file({ extra: 'style: chaos' }), /style must be one of: orchestration, choreography/],
+    [file({ extra: 'other: { turns: two, steps: [] }' }), /other\.turns must be one of: whole, step/],
     [file({ extra: 'onOrchestratorCrash: reboot' }), /onOrchestratorCrash must be one of: resume, forget/],
     [file({ step: 'do: n += 1, requires: b.n > 0' }), /no "b\.n"/],
     [file({ step: 'do: n += 1, requires: a.n' }), /needs a boolean/],
@@ -60,6 +62,18 @@ test('mistakes are reported in plain words', () => {
   assert.deepEqual([two.other!.name, two.other!.steps[0]!.requires!.text, two.onOrchestratorCrash], ['Other saga', 'a.n < 9', 'resume']);
 });
 
+test('a rule can be checked at every moment, but then there is no outcome to read', () => {
+  const rule = (r: string) => parseSaga(file().replace(/- \{ id: r, .*\}/, `- { id: r, ${r} }`));
+  assert.equal(rule('then: a.n >= 0, check: always').rules[0]!.always, true);
+  assert.equal(rule('then: a.n >= 0').rules[0]!.always, false);
+  assert.throws(() => rule('then: saga.outcome != stuck, check: always'), /checked at the end/);
+  assert.throws(() => rule('then: a.n >= 0, check: sometimes'), /check must be one of: end, always/);
+  // Retry settings are allowed in the other saga once its messages can fail.
+  const other = (f: string) => file({ extra: `other: { ${f}steps: [{ id: x, service: a, do: n += 1, retries: 4 }] }` });
+  assert.equal(parseSaga(other('failures: true, ')).other!.steps[0]!.retries, 4);
+  assert.throws(() => parseSaga(other('')), /unknown key "retries"/);
+});
+
 test('conditions', () => {
   const holds = (rule: string) => { const s = parseSaga(file({ rule })); return s.rules[0]!.holds(s.initial); };
   for (const yes of ['a.n == 0', 'not a.ok', 'a.s == NEW and a.n < 1', "a.s == 'NEW'", 'a.n > 5 or a.n <= 0', 'a.n + 2 - 1 == 1', 'not (a.n == 1 or a.ok)', '-1 < a.n', 'a.ok == false']) assert.equal(holds(yes), true, yes);
@@ -68,7 +82,7 @@ test('conditions', () => {
 
 test('the example in the README is valid and passes', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const example = readme.split('```yaml\n').slice(1).map((b) => b.split('```')[0]!).find((b) => b.includes('services:'))!;
+  const example = readme.split('```yaml\n').slice(1).map((b) => b.split('```')[0]!).find((b) => ['services:', 'steps:', 'rules:'].every((k) => b.includes(k)))!;
   const result = explore(parseSaga(example));
   assert.ok(result.complete);
   assert.deepEqual(result.rules.filter((r) => r.shortest), []);

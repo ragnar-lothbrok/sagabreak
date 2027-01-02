@@ -1,15 +1,16 @@
 import { parseDocument, isSeq } from 'yaml';
 import { compile } from './expr.ts';
-import { FAULTS, SagaError, type Effect, type Fault, type OnOrchestratorCrash, type OnTimeout, type Rule, type Saga, type State, type Step, type Value } from './types.ts';
+import { FAULTS, SagaError, type Effect, type Fault, type OnOrchestratorCrash, type OnTimeout, type Rule, type Saga, type State, type Style, type Step, type Value } from './types.ts';
 
 type Obj = Record<string, unknown>;
 const NAME = /^[A-Za-z]\w*$/;
 const ID = /^[A-Za-z][\w-]*$/;
 export const LIMITS = { steps: 20, services: 12, rules: 30, retries: 10, maxFaults: 6, maxRuns: 2_000_000 };
-export const ROOT_KEYS = ['name', 'services', 'steps', 'rules', 'deadLetters', 'onOrchestratorCrash', 'other', 'faults', 'limits'];
+export const ROOT_KEYS = ['name', 'style', 'services', 'steps', 'rules', 'deadLetters', 'onOrchestratorCrash', 'other', 'faults', 'limits'];
 export const STEP_KEYS = ['id', 'service', 'do', 'undo', 'requires', 'idempotent', 'undoIdempotent', 'retries', 'undoRetries', 'canFail', 'outbox', 'onTimeout'];
-/** The other saga runs without failures, so its steps take only the keys that describe the work. */
-export const OTHER_KEYS = ['name', 'steps'];
+export const RULE_KEYS = ['id', 'when', 'then', 'check'];
+export const OTHER_KEYS = ['name', 'turns', 'failures', 'steps'];
+/** Without failures in the other saga, its steps take only the keys that describe the work. */
 export const OTHER_STEP_KEYS = ['id', 'service', 'do', 'undo', 'requires'];
 export const DEFAULTS = { retries: 2, maxFaults: 3, maxRuns: 60_000 };
 
@@ -87,6 +88,8 @@ export function parseSaga(text: string): Saga {
     }
   }
 
+  const style = oneOf<Style>(root.style, ['orchestration', 'choreography'], 'orchestration', 'style');
+  if (style === 'choreography' && root.onOrchestratorCrash !== undefined && root.other === undefined) bad('onOrchestratorCrash has no effect in a choreography, because there is no orchestrator.');
   const hasOther = root.other !== undefined;
   if (hasOther && services.includes('other')) bad('A file with an "other" saga cannot have a service called "other", because rules use other.outcome.');
   const readSteps = (value: unknown, where: string, label: string, keys: string[]): Step[] => list(value, where, LIMITS.steps).map((raw, n) => {
@@ -118,6 +121,7 @@ export function parseSaga(text: string): Saga {
       if (far) bad(`${id}: requires reads ${far}, but service "${service}" can only check its own fields.`);
       step.requires = { text, test: c.test };
     }
+    if (style === 'choreography' && where === 'steps' && o.onTimeout !== undefined) bad(`${id}: onTimeout has no effect in a choreography, because nobody waits for an answer. A lost event is repaired with outbox.`);
     if (step.onTimeout === 'undo-too' && !step.undo) bad(`${id}: onTimeout is undo-too, but the step has no undo.`);
     return step;
   });
@@ -125,20 +129,29 @@ export function parseSaga(text: string): Saga {
   let other: Saga['other'] = null;
   if (hasOther) {
     const o = obj(root.other, 'other', OTHER_KEYS);
-    other = { name: o.name === undefined ? 'Other saga' : str(o.name, 'other.name'), steps: readSteps(o.steps, 'other.steps', 'other: step', OTHER_STEP_KEYS) };
+    const failures = bool(o.failures, false, 'other.failures');
+    other = {
+      name: o.name === undefined ? 'Other saga' : str(o.name, 'other.name'),
+      turns: oneOf(o.turns, ['whole', 'step'] as const, 'whole', 'other.turns'),
+      failures,
+      steps: readSteps(o.steps, 'other.steps', 'other: step', failures ? STEP_KEYS : OTHER_STEP_KEYS),
+    };
   }
   const ids = [...steps, ...(other?.steps ?? [])].map((s) => s.id);
   if (new Set(ids).size !== ids.length) bad('Two steps have the same id.');
 
   const rules: Rule[] = list(root.rules, 'rules', LIMITS.rules).map((raw, n) => {
-    const o = obj(raw, `Rule ${n + 1}`, ['id', 'when', 'then']);
+    const o = obj(raw, `Rule ${n + 1}`, RULE_KEYS);
     const id = str(o.id, `Rule ${n + 1}: id`);
-    const outcomes = hasOther ? ['saga.outcome', 'other.outcome'] : ['saga.outcome'];
+    const always = oneOf(o.check, ['end', 'always'] as const, 'end', `${id}: check`) === 'always';
+    // While the saga is running there is no outcome yet.
+    const outcomes = always ? [] : hasOther ? ['saga.outcome', 'other.outcome'] : ['saga.outcome'];
     const then = compile(str(o.then, `${id}: then`), initial, outcomes);
     const when = o.when === undefined ? null : compile(str(o.when, `${id}: when`), initial, outcomes);
     return {
       id,
-      text: when ? `when ${String(o.when).trim()}, then ${String(o.then).trim()}` : String(o.then).trim(),
+      always,
+      text: `${when ? `when ${String(o.when).trim()}, then ` : ''}${String(o.then).trim()}${always ? ' (at every moment)' : ''}`,
       reads: [...new Set([...(when?.reads ?? []), ...then.reads])],
       holds: (s) => (when ? !when.test(s) : false) || then.test(s),
     };
@@ -150,7 +163,7 @@ export function parseSaga(text: string): Saga {
     : list(root.faults, 'faults', FAULTS.length).map((f) => oneOf<Fault>(f, FAULTS, 'reject', 'faults: each entry'));
   return {
     name: root.name === undefined ? 'Untitled saga' : str(root.name, 'name'),
-    services, initial, steps, rules,
+    style, services, initial, steps, rules,
     deadLetters: oneOf(root.deadLetters, ['leave', 'replay'] as const, 'leave', 'deadLetters'),
     onOrchestratorCrash: oneOf<OnOrchestratorCrash>(root.onOrchestratorCrash, ['resume', 'forget'], 'resume', 'onOrchestratorCrash'),
     other,
@@ -161,7 +174,7 @@ export function parseSaga(text: string): Saga {
 }
 
 export type Edit =
-  | { set: 'step'; step: string; key: 'idempotent' | 'undoIdempotent' | 'outbox' | 'retries' | 'onTimeout'; value: Value }
+  | { set: 'step'; step: string; key: 'idempotent' | 'undoIdempotent' | 'outbox' | 'onTimeout'; value: Value }
   | { set: 'deadLetters'; value: 'replay' }
   | { set: 'onOrchestratorCrash'; value: 'resume' }
   | { set: 'move'; step: string; after: string };
@@ -171,13 +184,16 @@ export function editText(text: string, edits: Edit[]): string {
   const doc = parseDocument(text);
   for (const e of edits) {
     if (e.set === 'deadLetters' || e.set === 'onOrchestratorCrash') { doc.set(e.set, e.value); continue; }
-    const seq = doc.get('steps');
+    // The step may belong to the other saga.
+    const has = (path: string[]) => { const q = doc.getIn(path); return isSeq(q) && q.items.some((_, k) => String(doc.getIn([...path, k, 'id'])) === e.step); };
+    const path = has(['other', 'steps']) ? ['other', 'steps'] : ['steps'];
+    const seq = doc.getIn(path);
     if (!isSeq(seq)) return bad('steps must be a list.');
     const at = (id: string) => {
-      const n = seq.items.findIndex((_, k) => String(doc.getIn(['steps', k, 'id'])) === id);
+      const n = seq.items.findIndex((_, k) => String(doc.getIn([...path, k, 'id'])) === id);
       return n < 0 ? bad(`There is no step "${id}".`) : n;
     };
-    if (e.set === 'step') doc.setIn(['steps', at(e.step), e.key], e.value);
+    if (e.set === 'step') doc.setIn([...path, at(e.step), e.key], e.value);
     else {
       const [item] = seq.items.splice(at(e.step), 1);
       seq.items.splice(at(e.after) + 1, 0, item);
@@ -188,9 +204,9 @@ export function editText(text: string, edits: Edit[]): string {
 
 /** The same edits on a parsed saga. */
 export function editSaga(saga: Saga, edits: Edit[]): Saga {
-  const steps = saga.steps.map((s) => ({ ...s }));
-  const out = { ...saga, steps };
+  const out = { ...saga, steps: saga.steps.map((s) => ({ ...s })), other: saga.other && { ...saga.other, steps: saga.other.steps.map((s) => ({ ...s })) } };
   for (const e of edits) {
+    const steps = 'step' in e && out.other?.steps.some((s) => s.id === e.step) ? out.other.steps : out.steps;
     if (e.set === 'deadLetters') out.deadLetters = e.value;
     else if (e.set === 'onOrchestratorCrash') out.onOrchestratorCrash = e.value;
     else if (e.set === 'step') Object.assign(steps.find((s) => s.id === e.step)!, { [e.key]: e.value });

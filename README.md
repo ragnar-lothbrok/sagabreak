@@ -8,11 +8,17 @@ It is for people who design or review such a flow and want to find the missing i
 
 More detail is in the [docs](https://ragnar-lothbrok.github.io/sagabreak/docs/) (source in [`docs/`](docs/)): the file format, the command line and the engine module.
 
+## Contents
+
+[What it does](#what-it-does) · [The problem](#the-problem) · [Architecture and design](#architecture-and-design) · [Quick start](#quick-start) · [How to use it](#how-to-use-it) · [Check a design in CI](#check-a-design-in-ci) · [File format](#file-format) · [How the search works](#how-the-search-works) · [Limits](#limits) · [Development](#development)
+
 ## What it does
 
 - Reads a saga from YAML or JSON: services with their data, steps, compensations, retry limits, and rules that must hold at the end.
 - Injects nine kinds of failure: refusals, duplicates, lost answers, service crashes before and after a commit, short and long delays, outages, and an orchestrator crash.
-- Can run a second saga on the same data, started at every point between two messages of the first, to find dirty reads such as money spent before it was taken back.
+- Covers both ways to build a saga: one orchestrator that asks each service, or a choreography in which each service reacts to the event before it.
+- Can run a second saga on the same data, whole in one gap or message by message, to find dirty reads and sagas that block each other.
+- Checks rules at the end of a run, or after every commit for things that must never happen, such as "sent before paid".
 - Tries every combination of failures up to a limit and reports the shortest one that breaks each rule.
 - Plays a run back one message at a time on a sequence diagram, with each service's data beside it.
 - Suggests a fix (idempotency key, outbox, retry, undo after a timeout, a durable orchestrator log, or a new step order), tests it, and shows the result before and after.
@@ -39,45 +45,7 @@ sagabreak has no server and no database. One engine does all the work. The page 
 
 ### Architecture diagram
 
-```mermaid
-flowchart LR
-  subgraph repo["This repository"]
-    samples["Sample sagas"]
-    build["Build script"]
-    ci["GitHub Actions workflow"]
-  end
-
-  pages["GitHub Pages, static files only"]
-
-  subgraph browser["Your browser, nothing typed here leaves it"]
-    page["Page"]
-    docs["Docs pages"]
-    engineWeb["Engine, bundled into the page"]
-    hash["Address bar, the part after #"]
-    download["Saved YAML file"]
-  end
-
-  subgraph terminal["Your terminal or build"]
-    file["Saga file, YAML or JSON"]
-    cli["Command line"]
-    engineNode["Engine, the same code"]
-    report["Text or JSON report and exit code"]
-  end
-
-  samples --> build
-  build --> ci
-  ci -->|"publishes the built page and docs"| pages
-  pages -->|"HTML, CSS and one script, downloaded once"| page
-  pages --> docs
-  page -->|"saga text, failures, limits"| engineWeb
-  engineWeb -->|"results, runs, tested fixes"| page
-  page <-->|"replay link"| hash
-  page -->|"Save as file"| download
-  file --> cli
-  cli --> engineNode
-  engineNode --> cli
-  cli --> report
-```
+![Parts of sagabreak and what talks to what](docs/diagrams/architecture.svg)
 
 There is no arrow from the browser back to GitHub Pages or to any other host. The page's content security policy starts from `default-src 'none'` and has no `connect-src`, so its script cannot send a request anywhere.
 
@@ -87,7 +55,8 @@ There is no arrow from the browser back to GitHub Pages or to any other host. Th
 | Page | The text box, the rules list, playback, the sequence diagram, the fix buttons, the replay link and the save button. | `src/web/` |
 | Command line | `check` and `replay`, with text or JSON output and exit codes. | `src/cli.ts` |
 | Docs pages | Plain HTML and CSS, no script. | `docs/` |
-| Sample sagas | Four broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
+| Diagrams | The pictures in this README. Each `.drawio` file opens in draw.io, with an `.svg` of the same drawing next to it. | `docs/diagrams/` |
+| Sample sagas | Six broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
 | Build script | Bundles the engine, the command line and the page with esbuild, and copies the docs next to the page. | `build.mjs` |
 | GitHub Actions workflow | Type check, tests, sample checks, then publishing `dist/site` to GitHub Pages on a push to `main`. | `.github/workflows/ci.yml` |
 | GitHub Pages | Outside the project. Serves the built files. It never receives a saga. | not in this repository |
@@ -170,6 +139,7 @@ erDiagram
 
   SAGA {
     string name
+    string style
     list services
     string deadLetters
     string onOrchestratorCrash
@@ -179,6 +149,8 @@ erDiagram
   }
   OTHER_SAGA {
     string name
+    string turns
+    boolean failures
   }
   STEP {
     string id
@@ -201,6 +173,7 @@ erDiagram
     string id
     string text
     list reads
+    boolean always
     function holds
   }
   STATE_ENTRY {
@@ -217,6 +190,10 @@ erDiagram
     string outcome
     number size
     list unused
+    list broken
+    map moments
+    list starts
+    boolean otherLeft
   }
   TRACE_EVENT {
     string from
@@ -233,6 +210,7 @@ erDiagram
   DELIVERY {
     string address
     list faults
+    boolean main
   }
   EXPLORATION {
     number runs
@@ -242,6 +220,7 @@ erDiagram
     boolean complete
     number fullyExplored
     boolean withOther
+    object otherMode
   }
   RULE_RESULT {
     string id
@@ -262,6 +241,8 @@ erDiagram
     string after
   }
 ```
+
+The styles and the second saga share one scheduler. Each saga runs as a generator that pauses just before every message it sends. The scheduler lets the first saga go on, and lets the other one send where the plan says so.
 
 A `STATE_ENTRY` is one entry of a map from `service.field` to a number, a word, or true or false. A plan is a list of `PLANNED_FAULT`. An `EDIT` is one of four shapes, chosen by `set`, and uses only the fields that shape needs.
 
@@ -295,7 +276,9 @@ File formats:
 - **Unknown keys are errors.** A misspelt `idempotent` would otherwise turn a protection off without a word.
 - **A fix is tested before it is shown.** It must stop the plan in front of you, and the whole search is run again with it, so a fix that breaks the rule another way is shown as such.
 - **Fix edits change the text, not a rebuilt file.** Comments and layout in your saga survive.
-- **The second saga runs whole inside one gap.** That finds dirty reads within the default limits. Full step-by-step interleaving is left out and listed under [Limits](#limits).
+- **Taking turns is a choice, not the default.** Running the second saga whole finds dirty reads in a few thousand runs. Every possible order of two sagas costs many more, so you ask for it with `turns: step`.
+- **A choreography uses the same file.** Only `style` changes, so one design can be checked both ways before you pick one.
+- **Diagrams are drawn by a small script.** `npm run diagrams` writes the `.drawio` and the `.svg` from the same description, so they cannot differ.
 
 ## Quick start
 
@@ -343,6 +326,79 @@ Use `-` as the file to read the saga from standard input. This works for both co
 node dist/cli.js check - < samples/wallet.yaml
 ```
 
+## How to use it
+
+![From a saga file to a tested fix](docs/diagrams/how-it-works.svg)
+
+This walks through a design of your own, from nothing to a checked file. You can follow it on the [page](https://ragnar-lothbrok.github.io/sagabreak/) or on the command line.
+
+**1. Write down the services and the data that matters.** Only the fields your rules will talk about. Made-up starting values are fine.
+
+```yaml
+name: Rent a bike
+
+services:
+  bikes:    { out: 0 }
+  payments: { charged: 0 }
+```
+
+**2. Add the steps in the order they run.** `do` is the change, `undo` is the compensation. Describe the design as it is today, without protections you have not built.
+
+```yaml
+steps:
+  - id: reserve-bike
+    service: bikes
+    do: out += 1
+    undo: out -= 1
+
+  - id: charge-rider
+    service: payments
+    do: charged += 12
+    undo: charged -= 12
+```
+
+**3. Say what must be true.** Ask what a customer or an accountant would complain about.
+
+```yaml
+rules:
+  - id: paid-means-bike
+    when: payments.charged > 0
+    then: bikes.out == 1
+  - id: charged-once
+    then: payments.charged <= 12
+```
+
+**4. Find failures.** Save the three parts as `bike.yaml`, then:
+
+```bash
+node dist/cli.js check bike.yaml --fixes
+```
+
+On the page, paste the text and press **Find failures**.
+
+**5. Read the result.** Each broken rule comes with the shortest way to break it. Here `charged-once` breaks when `charge-rider` is delivered twice. Play it back on the page, or copy the `--plan` from the report:
+
+```bash
+node dist/cli.js replay bike.yaml --plan "charge-rider:do:1=duplicate"
+```
+
+**6. Fix and repeat.** Take a suggested fix, or change the design yourself, and check again. On the page, **Apply and run again** does both. Stop when every rule holds, or when you have decided that a remaining failure is acceptable.
+
+**7. Keep the file.** Put it next to your code and [check it in CI](#check-a-design-in-ci), so a later change to the design is checked too.
+
+Which settings to reach for:
+
+| Your design | Write |
+| --- | --- |
+| A central service asks the others, one by one | Nothing, this is the default |
+| Services listen to each other's events | `style: choreography` |
+| A service ignores a request it has already handled | `idempotent: true`, and `undoIdempotent: true` for its undo |
+| Messages are saved in the same transaction as the change | `outbox: true` |
+| A step that only works if there is enough stock or money | `requires: stock.free >= 1` |
+| Something must never happen, not even for a moment | `check: always` on the rule |
+| Another process uses the same data at the same time | An `other:` saga, with `turns: step` when both can be half done |
+| Someone handles the dead-letter queue | `deadLetters: replay` |
+
 ## Check a design in CI
 
 Keep the saga file next to your code and let the build fail when a rule can break:
@@ -357,8 +413,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: npx --yes github:ragnar-lothbrok/sagabreak#v0.1.0 check docs/order-saga.yaml --strict
+      - run: npx --yes github:ragnar-lothbrok/sagabreak check docs/order-saga.yaml --strict
 ```
+
+This uses the latest version. Add `#` and a tag or commit to the address to pin one. Tag `v0.1.0` is older than `style`, `other`, `requires`, `check` and `onOrchestratorCrash`, and refuses files that use them.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -425,25 +483,62 @@ Step settings:
 
 `onOrchestratorCrash` says what happens after the `orchestrator-crash` failure. With `resume`, the orchestrator reads its log, finds a message without an answer and sends it again. With `forget`, its progress was only in memory: the saga ends as `stuck`, and the steps already done are not undone.
 
+### Choreography: no orchestrator
+
+![The same saga, orchestrated and choreographed](docs/diagrams/two-styles.svg)
+
+With `style: choreography` at the top of the file, nobody is in charge. The steps stay in the same order, but each service starts when it hears the event of the one before it. `samples/course.yaml` is an example.
+
+- When a step is done, its service publishes an event, and the next service reacts.
+- When a step is refused, that event travels back, and each earlier service undoes its own step.
+- A service that crashes never confirms its message, so the queue delivers it again, up to `retries` more times. After that it goes to the dead letters.
+- `lost-reply` means that the work was done but the event was never published. Nobody waits for an answer, so nobody notices, and the saga ends as `stuck`. An `outbox` repairs this.
+- In a plan, the number in `take-fee:do:2` is the second message of that kind, which may be a redelivery or the result of a duplicate further up.
+
+`onTimeout` is refused in the steps of a choreography and `orchestrator-crash` is never tried, because neither means anything there.
+
 ### A second saga on the same data
 
-`other:` describes a second saga that works on the same services. It has a `name` and `steps`. Its steps take only `id`, `service`, `do`, `undo` and `requires`, because it runs without failures of its own.
+![Two sagas on the same data](docs/diagrams/two-sagas.svg)
+
+`other:` describes a second saga that works on the same services:
 
 ```yaml
 other:
-  name: Ben buys a gift card
+  name: Another traveller
+  turns: step
   steps:
-    - id: take-from-ben
-      service: ben
-      do: balance -= 50
-      undo: balance += 50
-      requires: ben.balance >= 50
-    - id: sell-card
-      service: shop
-      do: takings += 50; cards += 1
+    - id: their-car
+      service: cars
+      do: free -= 1
+      undo: free += 1
+      requires: cars.free >= 1
 ```
 
-The search starts the other saga at every point between two messages of the first one, and once after the first one is over. Each time it runs from start to finish. If a step is refused, it undoes its earlier steps. Rules can read `other.outcome`, which is `completed` or `rolled_back`. `samples/spend.yaml` shows a transfer that pays Ben before it charges Asha: Ben spends the money, the charge is refused, and the undo leaves Ben at -50.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | `Other saga` | For reports. |
+| `turns` | `whole` | `whole`: it runs from start to finish at every point between two messages of the first saga. `step`: the two sagas take turns, and every order of their messages is tried. |
+| `failures` | `false` | With `true`, failures are injected into its messages as well. Its steps may then use every step key. Without it they take only `id`, `service`, `do`, `undo` and `requires`. |
+| `steps` | needed | Written like the steps of the first saga. It always has its own orchestrator. |
+
+`whole` is enough for dirty reads: `samples/spend.yaml` pays Ben before it charges Asha, Ben spends the money, the charge is refused, and the undo leaves Ben at -50. `step` also finds sagas that block each other: in `samples/trip.yaml` two travellers each take half of what the other one needs, and both give up. `step` and `failures` need many more runs, so lower `maxFaults` if the search stops early.
+
+Rules can read `other.outcome`, which has the same values as `saga.outcome`.
+
+### Rules
+
+A rule has an `id`, a `then` condition and an optional `when` condition. It is checked when the saga has ended. With `check: always` it is also checked on the starting data and after every commit:
+
+```yaml
+rules:
+  - id: no-pass-before-payment
+    check: always
+    when: mail.passes > 0
+    then: bank.paid > 0
+```
+
+One step is one commit, so the data between two changes of the same `do` is never seen. Such a rule cannot read `saga.outcome`, which does not exist yet while the saga is running.
 
 Rules can use `and`, `or`, `not`, `== != < > <= >=`, `+`, `-` and brackets. `saga.outcome` is `completed`, `rolled_back` or `stuck`. Because of that, `saga` cannot be the name of a service, and neither can `other` in a file that has an `other:` saga.
 
@@ -476,7 +571,7 @@ Size limits:
 
 A run is decided entirely by the saga and the list of failures. There is no clock and no randomness, so a replay always gives the same result. The search first runs the saga with no failure, then with every single failure, then every pair, and so on up to `maxFaults`. "Shortest" means the fewest failures, then the fewest messages handled.
 
-When the file has an `other:` saga, each of those runs is repeated with the other saga started at each point it could start. In a plan this is written like a failure, as `charge-asha:do:1=other-starts`, and means "just before this message". It does not count as a failure.
+When the file has an `other:` saga, each of those runs is repeated for every place the other saga could run. In a plan this is written like a failure: `charge-asha:do:1=other-starts` runs all of it just before that message, and `charge-asha:do:1=other-step` sends one message of it there. Whatever is not placed runs after the first saga. These entries do not count as failures.
 
 A fix is suggested only if it stops the sequence you are looking at. The whole search is then repeated with the fix in place, and the result says if the rule still breaks another way.
 
@@ -492,13 +587,12 @@ Nothing here talks to a real queue, database or payment service. The services, t
 
 What the model leaves out in this version:
 
-- Two sagas taking turns. The second saga runs start to finish inside one gap of the first, with no failures of its own. Anomalies that need both sagas to be part way through at the same time, or more than two sagas, are not found.
-- Choreography. Only sagas with a central orchestrator are covered.
+- More than two sagas at once, and two copies of the same saga unless you write the second one under `other:`.
+- Choreographies that branch. Each event has one listener, the next service. The second saga is always orchestrated. There is no watchdog that notices a saga that has gone quiet.
 - Orchestrator crashes at other moments. The crash modelled is the one between getting an answer and logging it. With `resume` it has the same effect on the data as `duplicate`. A crash before a message is sent changes nothing in this model, and a log that is itself lost or damaged is not modelled.
 - Steps in parallel, branches and time limits measured in seconds.
 - Failures during a dead-letter replay. The replay is assumed to get an answer.
 - Every possible delay. A late message arrives at one of the two moments listed above.
-- Rules about the middle of a saga. Rules are checked at the end, after any late messages.
 
 An outbox answer is assumed to arrive before the orchestrator gives up.
 
@@ -510,11 +604,14 @@ These were product choices made while building the orchestrator crash and the se
 | --- | --- | --- |
 | Default for `onOrchestratorCrash` | `resume` | Files written before this key existed keep their meaning, since the earlier model assumed a durable log. The other option, `forget`, would make every existing saga report `stuck`. |
 | `orchestrator-crash` in the default failure list | On | The tool is meant to try every failure it knows. Existing files explore a quarter to a third more runs, and the fixed samples still pass. The other option is to make it opt-in through `faults:`. |
-| How much interleaving for the second saga | It runs whole, inside one gap of the first saga, without failures of its own | This finds dirty reads and keeps the search small enough for the default limits. Full step-by-step interleaving of two sagas, each with failures, is not built. |
+| How much interleaving for the second saga by default | `turns: whole` and `failures: false` | This finds dirty reads and keeps the search small enough for the default limits. `turns: step` and `failures: true` are there for a closer look. |
+| Who undoes what in a choreography | The refusal travels back one service at a time | It is the mirror image of the way forward. The other option is that every earlier service listens to every refusal. |
+| A known message in a choreography | The service publishes its event again only if it never went out | Otherwise each harmless duplicate would start the later steps again. |
+| Keys without effect | Refused, such as `onTimeout` in a choreography | The same reason as for unknown keys: a setting that does nothing should not look like a protection. |
 | Where the second saga runs when a plan does not say | After the first saga is over, before any long-delayed message arrives | It is the plain "one after the other" case, so a rule that breaks there is a problem with the rule or the steps and not with timing. |
-| Key and word names | `other:`, `other.outcome`, `requires`, `other-starts` in a plan | Short and plain. `other` stays a legal service name in files without an `other:` saga. |
+| Key and word names | `style`, `other:`, `turns`, `failures`, `other.outcome`, `requires`, `check: always`, and `other-starts` and `other-step` in a plan | Short and plain. `other` stays a legal service name in files without an `other:` saga. |
 | What `requires` may read | Only fields of the step's own service | A service cannot check another service's database in one commit. |
-| Keys allowed in the other saga's steps | `id`, `service`, `do`, `undo`, `requires` | Retry and idempotency settings would have no effect there, and unknown keys are errors everywhere else. |
+| Keys allowed in the other saga's steps | `id`, `service`, `do`, `undo`, `requires`, and all of them with `failures: true` | Retry and idempotency settings have no effect as long as its messages cannot fail. |
 | Name of the saved file | The saga's `name` in lower case with dashes, ending in `.yaml`; `saga.yaml` when there is no name | Nothing is stored by the page. The browser's own download does the saving. |
 
 ## Sources
@@ -531,7 +628,7 @@ These were product choices made while building the orchestrator crash and the se
 | `src/engine/` | The simulator, the search, the fix suggestions and the file format. No page or Node code. |
 | `src/cli.ts` | The command line. |
 | `src/web/` | The page: playback, sequence diagram and links. |
-| `samples/` | Four broken sagas and a fixed version of each. |
+| `samples/` | Six broken sagas and a fixed version of each. |
 | `test/` | Tests, run with Node's own test runner. |
 | `docs/` | The docs pages, plain HTML and CSS. The build copies them next to the page. |
 | `build.mjs` | Builds `dist/engine.js`, `dist/cli.js` and `dist/site/`. |
@@ -544,6 +641,7 @@ npm run typecheck
 npm test
 npm run build
 npm run dev
+npm run diagrams
 ```
 
 `npm test` needs Node 24, which runs TypeScript directly. `npm run dev` serves the page on port 5196 of your own machine, and the `PORT` variable changes the port. There is nothing else to configure.

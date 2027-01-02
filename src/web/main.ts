@@ -6,9 +6,13 @@ import wallet from '../../samples/wallet.yaml';
 import walletFixed from '../../samples/wallet-fixed.yaml';
 import spend from '../../samples/spend.yaml';
 import spendFixed from '../../samples/spend-fixed.yaml';
+import trip from '../../samples/trip.yaml';
+import tripFixed from '../../samples/trip-fixed.yaml';
+import course from '../../samples/course.yaml';
+import courseFixed from '../../samples/course-fixed.yaml';
 import {
-  addressOf, brokenRules, count, describeCoverage, describeEnd, describeFault, describePlan, editText, explore, FAULT_NAMES,
-  faultCount, OTHER_STARTS, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type Fault, type PlannedFault, type Run, type Saga,
+  addressOf, count, describeCoverage, describeEnd, describeFault, describePlan, editText, EVENT_NAMES, explore, FAULT_NAMES,
+  faultCount, isMarker, OTHER_STARTS, OTHER_STEP, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type PlannedFault, type Run, type Saga,
 } from '../engine/index.ts';
 import { drawDiagram } from './diagram.ts';
 import { readLink, writeLink } from './link.ts';
@@ -19,6 +23,8 @@ const SAMPLES: Record<string, [string, string]> = {
   travel: ['Book a trip', travel], 'travel-fixed': ['Book a trip, fixed', travelFixed],
   wallet: ['Wallet transfer', wallet], 'wallet-fixed': ['Wallet transfer, fixed', walletFixed],
   spend: ['Two sagas, one balance', spend], 'spend-fixed': ['Two sagas, one balance, fixed', spendFixed],
+  trip: ['Two sagas taking turns', trip], 'trip-fixed': ['Two sagas taking turns, fixed', tripFixed],
+  course: ['No orchestrator, only events', course], 'course-fixed': ['No orchestrator, only events, fixed', courseFixed],
 };
 const FAULT_CHOICES = [1, 2, 3, 4, 5];
 const RUN_CHOICES = [1000, 10_000, 60_000, 200_000];
@@ -117,9 +123,9 @@ function compare(before?: { title: string; result: Exploration }) {
     if (!old && !r.shortest) continue;
     let line: string;
     if (old && !r.shortest) line = 'broke before, held in every run now';
-    else if (!old) { line = `held before, breaks now with ${describePlan(r.shortest!)}`; worse = true; }
-    else if (describePlan(old) === describePlan(r.shortest!)) line = 'no change, breaks the same way';
-    else line = `still breaks, but the shortest way is now ${describePlan(r.shortest!)}`;
+    else if (!old) { line = `held before, breaks now with ${describePlan(r.shortest!, saga.style)}`; worse = true; }
+    else if (describePlan(old, saga.style) === describePlan(r.shortest!, saga.style)) line = 'no change, breaks the same way';
+    else line = `still breaks, but the shortest way is now ${describePlan(r.shortest!, saga.style)}`;
     list.append(el('li', {}, el('strong', {}, r.id), `: ${line}`));
   }
   const n = (e: Exploration) => e.rules.filter((r) => r.shortest).length;
@@ -137,7 +143,7 @@ function drawRules() {
       el('span', {}, el('strong', {}, r.id), ' ', el('code', {}, r.text)));
     if (r.shortest) {
       b.setAttribute('aria-pressed', String(r.id === rule));
-      b.append(el('small', {}, `Shortest: ${describePlan(r.shortest)}. Broke in ${count(r.broken, 'run')}.`));
+      b.append(el('small', {}, `Shortest: ${describePlan(r.shortest, saga.style)}. Broke in ${count(r.broken, 'run')}.`));
     }
     return el('li', {}, b);
   }));
@@ -148,12 +154,12 @@ function load(next: PlannedFault[]) {
   run = simulate(saga, plan);
   drawRules();
   drawPlan();
-  const broken = brokenRules(saga, run.state);
+  const broken = run.broken;
   const v = $('verdict');
   v.className = `verdict ${broken.length ? 'bad' : 'good'}`;
   v.textContent = broken.length
-    ? `At the end of this run: ${broken.map((id) => `${id} is broken (${describeEnd(saga, run, id)})`).join('. ')}.`
-    : 'All rules hold at the end of this run.';
+    ? `In this run: ${broken.map((id) => `${id} is broken (${describeEnd(saga, run, id)}${run.moments.has(id) ? `, first at message ${Math.min(run.moments.get(id)!.event + 1, run.trace.length)}` : ''})`).join('. ')}.`
+    : 'All rules hold in this run.';
   show = drawDiagram($('diagram'), saga, run, (i) => { stop(); go(i); });
   const f = run.trace.findIndex((e) => e.fault);
   go(f < 0 ? 0 : f);
@@ -168,32 +174,32 @@ const link = () => {
 
 function drawPlan() {
   const box = $('plan');
-  const isStart = (p: PlannedFault) => p.fault === OTHER_STARTS;
-  box.replaceChildren(el('span', {}, plan.some((p) => !isStart(p)) ? 'Failures in this run:' : 'No failures in this run.'));
-  if (saga.other && !plan.some(isStart)) box.append(el('span', { className: 'chip' }, 'the other saga runs after this one is over'));
+  box.replaceChildren(el('span', {}, plan.some((p) => !isMarker(p)) ? 'Failures in this run:' : 'No failures in this run.'));
+  if (saga.other && !plan.some(isMarker)) box.append(el('span', { className: 'chip' }, 'the other saga runs after this one is over'));
   plan.forEach((p, i) => {
     const address = addressOf(p.step, p.action, p.attempt);
-    const never = run.unused.includes(isStart(p) ? `${address}=${OTHER_STARTS}` : address);
+    const never = run.unused.includes(isMarker(p) ? `${address}=${p.fault}` : address);
     const x = el('button', { title: 'Remove this failure', onclick: () => { stop(); load(plan.filter((_, k) => k !== i)); } }, '✕');
-    x.setAttribute('aria-label', `Remove ${describeFault(p)}`);
-    box.append(el('span', { className: 'chip' }, describeFault(p) + (never ? ' (never happened)' : ''), x));
+    x.setAttribute('aria-label', `Remove ${describeFault(p, saga.style)}`);
+    box.append(el('span', { className: 'chip' }, describeFault(p, saga.style) + (never ? ' (never happened)' : ''), x));
   });
   const add = el('select', {}, new Option('Add a failure…', ''));
   add.setAttribute('aria-label', 'Add a failure to this run');
   for (const d of run.deliveries) {
-    const taken = (start: boolean) => plan.some((p) => isStart(p) === start && addressOf(p.step, p.action, p.attempt) === d.address);
+    const taken = (marker: boolean) => plan.some((p) => isMarker(p) === marker && addressOf(p.step, p.action, p.attempt) === d.address);
     const [step, action, attempt] = d.address.split(':') as [string, 'do' | 'undo', string];
-    const group = el('optgroup', { label: `${action === 'undo' ? 'undo ' : ''}${step}${attempt === '1' ? '' : ` (try ${attempt})`}` });
-    if (!taken(false)) for (const f of d.faults) group.append(new Option(FAULT_NAMES[f], `${d.address}=${f}`));
-    if (saga.other && !taken(true)) group.append(new Option('the other saga runs just before this', `${d.address}=${OTHER_STARTS}`));
+    const group = el('optgroup', { label: `${action === 'undo' ? 'undo ' : ''}${step}${attempt === '1' ? '' : ` (${saga.style === 'choreography' ? 'delivery' : 'try'} ${attempt})`}` });
+    if (!taken(false)) for (const f of d.faults) group.append(new Option((saga.style === 'choreography' && EVENT_NAMES[f]) || FAULT_NAMES[f], `${d.address}=${f}`));
+    if (d.main && saga.other?.turns === 'whole' && !taken(true)) group.append(new Option('the other saga runs just before this', `${d.address}=${OTHER_STARTS}`));
+    if (d.main && saga.other?.turns === 'step') group.append(new Option('the other saga sends a message just before this', `${d.address}=${OTHER_STEP}`));
     if (group.children.length) add.append(group);
   }
   add.onchange = () => {
-    const [address, fault] = add.value.split('=') as [string, Fault | typeof OTHER_STARTS];
+    const [address, fault] = add.value.split('=') as [string, PlannedFault['fault']];
     const [step, action, attempt] = address.split(':') as [string, 'do' | 'undo', string];
     stop();
-    // The other saga runs once, so a new start point replaces the old one.
-    load([...plan.filter((p) => fault !== OTHER_STARTS || !isStart(p)), { step, action, attempt: Number(attempt), fault }]);
+    // A whole run of the other saga happens once, so a new start point replaces the old one.
+    load([...plan.filter((p) => fault !== OTHER_STARTS || !isMarker(p)), { step, action, attempt: Number(attempt), fault }]);
   };
   box.append(add);
 }
@@ -220,7 +226,7 @@ function stop() {
 async function fixes() {
   const box = $('fixes');
   const mine = ++job;
-  const broken = brokenRules(saga, run.state);
+  const broken = run.broken;
   const target = broken.includes(rule) ? rule : broken[0];
   if (!target) { box.replaceChildren(); return; }
   box.replaceChildren(el('h3', {}, 'Likely fixes'), el('p', {}, 'Trying changes on this sequence…'));
@@ -236,7 +242,7 @@ async function fixes() {
     box.append(el('div', { className: 'fix' },
       el('p', {}, el('strong', {}, f.title), ' ', el('em', {}, `(${f.pattern})`)),
       el('p', {}, f.why),
-      el('p', { className: 'result' }, `${f.clears ? `With this, ${target} held in all ${count(f.after.runs, 'run')}.` : `With this, ${target} still breaks another way: ${describePlan(mineAfter.shortest!)}.`} ${others ? `${count(others, 'other rule')} can still break.` : 'No other rule breaks.'}`),
+      el('p', { className: 'result' }, `${f.clears ? `With this, ${target} held in all ${count(f.after.runs, 'run')}.` : `With this, ${target} still breaks another way: ${describePlan(mineAfter.shortest!, saga.style)}.`} ${others ? `${count(others, 'other rule')} can still break.` : 'No other rule breaks.'}`),
       el('button', {
         onclick: () => {
           const old = result;

@@ -7,8 +7,12 @@ export const FAULTS = [
   'crash-before-commit', 'delay-short', 'delay-long', 'outage', 'orchestrator-crash',
 ] as const;
 export type Fault = (typeof FAULTS)[number];
-/** Not a failure: marks the message just before which the other saga runs. */
+/** Not a failure: the other saga runs, from where it is to its end, just before this message. */
 export const OTHER_STARTS = 'other-starts';
+/** Not a failure: the other saga sends its next message just before this message. May be repeated. */
+export const OTHER_STEP = 'other-step';
+/** Who decides what happens next: one orchestrator, or each service on its own after an event. */
+export type Style = 'orchestration' | 'choreography';
 export type OnOrchestratorCrash = 'resume' | 'forget';
 
 export interface Effect { key: string; op: '=' | '+=' | '-='; value: Value }
@@ -37,25 +41,37 @@ export interface Rule {
   text: string;
   /** Keys the rule reads, for explanations. */
   reads: string[];
+  /** Checked after every commit as well, not only at the end. */
+  always: boolean;
   holds: (state: State) => boolean;
+}
+
+export interface OtherSaga {
+  name: string;
+  steps: Step[];
+  /** whole: it runs in one gap of the first saga. step: the two sagas take turns, message by message. */
+  turns: 'whole' | 'step';
+  /** Whether failures are injected into its messages too. */
+  failures: boolean;
 }
 
 export interface Saga {
   name: string;
+  style: Style;
   services: string[];
   initial: State;
   steps: Step[];
   rules: Rule[];
   deadLetters: 'leave' | 'replay';
   onOrchestratorCrash: OnOrchestratorCrash;
-  /** A second saga that works on the same data. It runs start to finish, without failures. */
-  other: { name: string; steps: Step[] } | null;
+  /** A second saga that works on the same data. */
+  other: OtherSaga | null;
   faults: Fault[];
   maxFaults: number;
   maxRuns: number;
 }
 
 /** One injected failure: which message, which attempt, what happened to it. */
-export interface PlannedFault { step: string; action: 'do' | 'undo'; attempt: number; fault: Fault | typeof OTHER_STARTS }
+export interface PlannedFault { step: string; action: 'do' | 'undo'; attempt: number; fault: Fault | typeof OTHER_STARTS | typeof OTHER_STEP }
 
 export class SagaError extends Error {}

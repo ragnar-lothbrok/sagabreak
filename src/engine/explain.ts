@@ -1,4 +1,5 @@
-import { OTHER_STARTS, type Fault, type PlannedFault, type Saga } from './types.ts';
+import { isMarker } from './simulate.ts';
+import { OTHER_STARTS, OTHER_STEP, type Fault, type PlannedFault, type Saga, type Style } from './types.ts';
 import type { Exploration } from './explore.ts';
 import type { Run } from './simulate.ts';
 
@@ -10,30 +11,38 @@ export const FAULT_NAMES: Record<Fault, string> = {
   'orchestrator-crash': 'orchestrator crashes before it logs the answer',
 };
 
-export function describeFault(p: PlannedFault): string {
-  const what = p.action === 'do' ? p.step : `undo ${p.step}`;
-  const message = `${what}${p.attempt > 1 ? ` (try ${p.attempt})` : ''}`;
-  return p.fault === OTHER_STARTS ? `the other saga runs just before ${message}` : `${message}: ${FAULT_NAMES[p.fault]}`;
+/** The same failures in a choreography, where a service publishes an event instead of answering. */
+export const EVENT_NAMES: Partial<Record<Fault, string>> = { 'lost-reply': 'event lost', 'delay-long': 'arrives after every other message' };
+
+/** One entry of a plan in plain words. */
+export function describeFault(p: PlannedFault, style: Style = 'orchestration'): string {
+  const step = p.action === 'do' ? p.step : `undo ${p.step}`;
+  const message = `${step}${p.attempt > 1 ? ` (${style === 'choreography' ? 'delivery' : 'try'} ${p.attempt})` : ''}`;
+  if (p.fault === OTHER_STARTS) return `the other saga runs just before ${message}`;
+  if (p.fault === OTHER_STEP) return `the other saga sends a message just before ${message}`;
+  return `${message}: ${(style === 'choreography' && EVENT_NAMES[p.fault]) || FAULT_NAMES[p.fault]}`;
 }
-export function describePlan(plan: PlannedFault[]): string {
-  const faults = plan.filter((p) => p.fault !== OTHER_STARTS);
-  const other = plan.find((p) => p.fault === OTHER_STARTS);
-  const text = faults.length ? faults.map(describeFault).join(', then ') : 'no failure at all';
-  return other ? `${text}, and ${describeFault(other)}` : text;
+export function describePlan(plan: PlannedFault[], style: Style = 'orchestration'): string {
+  const faults = plan.filter((p) => !isMarker(p)).map((p) => describeFault(p, style));
+  const markers = new Map<string, number>();
+  for (const p of plan) if (isMarker(p)) { const t = describeFault(p, style); markers.set(t, (markers.get(t) ?? 0) + 1); }
+  const others = [...markers].map(([t, n]) => (n > 1 ? t.replace('sends a message', `sends ${n} messages`) : t));
+  return [faults.length ? faults.join(', then ') : 'no failure at all', ...others].join(', and ');
 }
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** What was explored, in one sentence. Shown with every result. */
 export function describeCoverage(e: Exploration): string {
-  const other = e.withOther ? ', with the other saga started at every point between two messages' : '';
+  const other = !e.otherMode ? '' : `, ${e.otherMode.turns === 'step' ? 'with the two sagas taking turns in every possible order' : 'with the other saga started at every point between two messages'}${e.otherMode.failures ? ' and failures in both' : ''}`;
   if (e.complete) return `Explored ${count(e.runs, 'run')}: every combination of up to ${count(e.maxFaults, 'failure')}${other}.`;
   const full = e.fullyExplored < 0 ? 'No level was finished.' : `Every combination of up to ${count(e.fullyExplored, 'failure')} was covered${other}, and only some with more.`;
   return `Stopped at the limit of ${count(e.runs, 'run')}. ${full}`;
 }
 
-/** The final values a broken rule looked at. */
+/** The values a broken rule looked at: at the end, or when it first broke if it is checked all the time. */
 export function describeEnd(saga: Saga, run: Run, ruleId: string): string {
   const rule = saga.rules.find((r) => r.id === ruleId)!;
-  return rule.reads.map((k) => `${k} is ${run.state.get(k)}`).join(', ');
+  const state = run.moments.get(ruleId)?.state ?? run.state;
+  return rule.reads.map((k) => `${k} is ${state.get(k)}`).join(', ');
 }

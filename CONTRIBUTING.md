@@ -37,6 +37,9 @@ node --test test/engine.test.ts
 | File | What it covers |
 | --- | --- |
 | `test/engine.test.ts` | The simulator, the search and the fix suggestions |
+| `test/turns.test.ts` | A second saga taking turns, and rules checked at every moment |
+| `test/choreography.test.ts` | Sagas without an orchestrator |
+| `test/page.test.ts` | The page itself, in a simulated browser |
 | `test/format.test.ts` | The file format, its error messages, and the README example |
 | `test/cli.test.ts` | Exit codes and output of the command line |
 | `test/link.test.ts` | Replay links and the name of the saved file |
@@ -49,7 +52,7 @@ There are no automated browser tests. After a change to the page, run `npm run d
 - `src/engine/` is the simulator. It must not import anything from the page or from Node, because the page and the command line both use it.
 - `src/cli.ts` is the command line. `src/web/` is the page.
 - `samples/` holds each broken saga with its fixed version.
-- `docs/` holds the docs pages. They are plain HTML and CSS with no build step, no scripts and nothing loaded from other sites.
+- `docs/` holds the docs pages. They are plain HTML and CSS with no build step, no scripts and nothing loaded from other sites. The pictures in `docs/diagrams/` come from `make.mjs`: change it there and run `npm run diagrams`, which writes both the `.drawio` and the `.svg`.
 
 ## Conventions the code follows
 
