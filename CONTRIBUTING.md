@@ -40,6 +40,7 @@ node --test test/engine.test.ts
 | `test/turns.test.ts` | A second saga taking turns, and rules checked at every moment |
 | `test/choreography.test.ts` | Sagas without an orchestrator |
 | `test/page.test.ts` | The page itself, in a simulated browser |
+| `test/site.test.ts` | Titles, descriptions, preview picture, sitemap, colour contrast and the theme switch |
 | `test/format.test.ts` | The file format, its error messages, and the README example |
 | `test/cli.test.ts` | Exit codes and output of the command line |
 | `test/link.test.ts` | Replay links and the name of the saved file |

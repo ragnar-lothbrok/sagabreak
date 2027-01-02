@@ -17,6 +17,7 @@ import {
 import { drawDiagram } from './diagram.ts';
 import { readLink, writeLink } from './link.ts';
 import { fileName, nameIn } from './save.ts';
+import { drawTiles, half } from './tiles.ts';
 
 const SAMPLES: Record<string, [string, string]> = {
   order: ['Ship an order', order], 'order-fixed': ['Ship an order, fixed', orderFixed],
@@ -48,6 +49,7 @@ let plan: PlannedFault[] = [];
 let run: Run;
 let at = 0;
 let show: (i: number) => void = () => {};
+let showTiles: (i: number) => void = () => {};
 let timer = 0;
 let job = 0;
 
@@ -72,6 +74,7 @@ function fail(message: string) {
   job++;
   $('error').textContent = message;
   $('error').hidden = false;
+  $('changed').hidden = true;
   $('coverage').textContent = 'Nothing explored yet. Fix the message next to your saga first.';
   $('rules').replaceChildren();
   $('compare').hidden = true;
@@ -86,6 +89,7 @@ async function find(want: { rule?: string; plan?: PlannedFault[] } = {}, before?
   $('fixes').replaceChildren();
   const button = $<HTMLButtonElement>('find');
   button.disabled = true;
+  $('tool').setAttribute('aria-busy', 'true');
   await paint();
   try {
     if (mine !== job) return;
@@ -96,9 +100,10 @@ async function find(want: { rule?: string; plan?: PlannedFault[] } = {}, before?
     if (!(e instanceof SagaError)) throw e;
     fail(e.message);
     return;
-  } finally { button.disabled = false; }
+  } finally { button.disabled = false; $('tool').removeAttribute('aria-busy'); }
   sampleBox.value = sampleName() ?? '';
   $('play').hidden = false;
+  $('changed').hidden = true;
   compare(before);
   const broken = result.rules.filter((r) => r.shortest);
   const first = result.rules.find((r) => r.id === want.rule) ?? broken.sort((a, b) => faultCount(a.shortest!) - faultCount(b.shortest!))[0];
@@ -139,11 +144,11 @@ function compare(before?: { title: string; result: Exploration }) {
 function drawRules() {
   $('rules').replaceChildren(...result.rules.map((r) => {
     const b = el('button', { disabled: !r.shortest, onclick: () => { stop(); rule = r.id; load(r.shortest!); $('play').scrollIntoView({ block: 'nearest' }); } },
-      el('span', { className: `tag ${r.shortest ? 'bad' : 'good'}` }, r.shortest ? 'Breaks' : 'Held'),
-      el('span', {}, el('strong', {}, r.id), ' ', el('code', {}, r.text)));
+      half(r.shortest && faultCount(r.shortest)),
+      el('span', {}, el('span', { className: `tag ${r.shortest ? 'bad' : 'good'}` }, r.shortest ? 'Breaks' : 'Held'), ' ', el('strong', {}, r.id), ' ', el('code', {}, r.text)));
     if (r.shortest) {
       b.setAttribute('aria-pressed', String(r.id === rule));
-      b.append(el('small', {}, `Shortest: ${describePlan(r.shortest, saga.style)}. Broke in ${count(r.broken, 'run')}.`));
+      b.append(el('small', {}, `${faultCount(r.shortest) ? `${count(faultCount(r.shortest), 'failure')} ${faultCount(r.shortest) === 1 ? 'is' : 'are'} enough` : 'No failure is needed'}${r.shortest.length ? `: ${describePlan(r.shortest, saga.style).replace('no failure at all, and ', '')}` : ''}. Broke in ${count(r.broken, 'run')}.`));
     }
     return el('li', {}, b);
   }));
@@ -161,8 +166,9 @@ function load(next: PlannedFault[]) {
     ? `In this run: ${broken.map((id) => `${id} is broken (${describeEnd(saga, run, id)}${run.moments.has(id) ? `, first at message ${Math.min(run.moments.get(id)!.event + 1, run.trace.length)}` : ''})`).join('. ')}.`
     : 'All rules hold in this run.';
   show = drawDiagram($('diagram'), saga, run, (i) => { stop(); go(i); });
-  const f = run.trace.findIndex((e) => e.fault);
-  go(f < 0 ? 0 : f);
+  showTiles = drawTiles($('tiles'), saga, run, (i) => { stop(); go(i); });
+  // Opens on the end of the run, where the tiles show what is left.
+  go(run.trace.length - 1);
   history.replaceState(null, '', link());
   void fixes();
 }
@@ -215,6 +221,7 @@ function go(i: number) {
     ...[...saga.initial.keys()].filter((k) => k.startsWith(`${s}.`)).map((k) =>
       el('div', { className: e.changed.includes(k) ? 'changed' : '' }, el('span', {}, k.slice(s.length + 1)), el('span', {}, String(e.state[k])))))));
   show(at);
+  showTiles(at);
 }
 
 function stop() {
@@ -266,6 +273,7 @@ sampleBox.onchange = () => {
 };
 text.oninput = () => {
   if (!result || $('play').hidden) return;
+  $('changed').hidden = text.value === checked;
   if (text.value === checked) { coverage(); void fixes(); return; }
   // A fix is worked out for the checked text, so applying it now would lose these edits.
   job++;
@@ -274,6 +282,7 @@ text.oninput = () => {
   $('coverage').textContent = 'You changed the saga. Press "Find failures" to check it again. The results below are for the earlier version.';
 };
 $('find').onclick = () => void find();
+$('changed').onclick = () => void find();
 maxFaults.onchange = maxRuns.onchange = () => void find();
 $('first').onclick = () => { stop(); go(0); };
 $('prev').onclick = () => { stop(); go(at - 1); };

@@ -1,54 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 500" width="1060" height="500" font-family="Helvetica, Arial, sans-serif" role="img"><title>The same saga, orchestrated and choreographed</title>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#374151"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#b91c1c" stroke-width="2"/></marker></defs>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14171b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#ad2415" stroke-width="2"/></marker></defs>
 <rect width="1060" height="500" fill="#ffffff"/>
-<rect x="20" y="20" width="500" height="460" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>
-<text x="32" y="41.333333333333336" text-anchor="start" font-size="13" fill="#4b5563" font-weight="600">style: orchestration</text>
-<rect x="185" y="65" width="170" height="60" rx="7" fill="#dbeafe" stroke="#2563eb"/>
-<text x="270" y="90.91666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Orchestrator</text>
-<text x="270" y="107.41666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">asks, waits, decides</text>
-<rect x="45" y="230" width="130" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="110" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Stock</text>
-<rect x="205" y="230" width="130" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="270" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Payments</text>
-<rect x="365" y="230" width="130" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="430" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Shipping</text>
-<polyline points="185,95 110,95 110,230" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect x="20" y="20" width="500" height="460" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>
+<text x="32" y="41.333333333333336" text-anchor="start" font-size="13" fill="#474e53" font-weight="600">style: orchestration</text>
+<rect x="185" y="65" width="170" height="60" rx="7" fill="#dfe6f7" stroke="#1c469f"/>
+<text x="270" y="90.91666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Orchestrator</text>
+<text x="270" y="107.41666666666667" text-anchor="middle" font-size="12.5" fill="#14171b">asks, waits, decides</text>
+<rect x="45" y="230" width="130" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="110" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Stock</text>
+<rect x="205" y="230" width="130" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="270" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Payments</text>
+<rect x="365" y="230" width="130" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="430" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Shipping</text>
+<polyline points="185,95 110,95 110,230" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
 <rect x="80" y="156" width="60" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="110" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#374151">1. reserve</text>
-<polyline points="270,125 270,230" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="110" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">1. reserve</text>
+<polyline points="270,125 270,230" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
 <rect x="242.7" y="168.5" width="54.6" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="270" y="181.16666666666666" text-anchor="middle" font-size="11" fill="#374151">2. charge</text>
-<polyline points="355,95 430,95 430,230" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="270" y="181.16666666666666" text-anchor="middle" font-size="11" fill="#14171b">2. charge</text>
+<polyline points="355,95 430,95 430,230" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
 <rect x="408.1" y="156" width="43.800000000000004" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="430" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#374151">3. send</text>
-<text x="45" y="344" text-anchor="start" font-size="12" fill="#b91c1c" font-weight="600">What usually goes wrong</text>
-<text x="45" y="374" text-anchor="start" font-size="12" fill="#1f2937">An answer is lost: was the work done?</text>
-<text x="45" y="404" text-anchor="start" font-size="12" fill="#1f2937">A retry does the work a second time.</text>
-<text x="45" y="434" text-anchor="start" font-size="12" fill="#1f2937">The orchestrator crashes before it writes its log.</text>
-<rect x="540" y="20" width="500" height="460" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>
-<text x="552" y="41.333333333333336" text-anchor="start" font-size="13" fill="#4b5563" font-weight="600">style: choreography</text>
-<rect x="725" y="65" width="130" height="60" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="790" y="99.16666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Caller</text>
-<rect x="565" y="230" width="120" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="625" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Stock</text>
-<rect x="730" y="230" width="120" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="790" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Payments</text>
-<rect x="895" y="230" width="120" height="60" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="955" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Shipping</text>
-<polyline points="725,95 625,95 625,230" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="430" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">3. send</text>
+<text x="45" y="344" text-anchor="start" font-size="12" fill="#ad2415" font-weight="600">What usually goes wrong</text>
+<text x="45" y="374" text-anchor="start" font-size="12" fill="#14171b">An answer is lost: was the work done?</text>
+<text x="45" y="404" text-anchor="start" font-size="12" fill="#14171b">A retry does the work a second time.</text>
+<text x="45" y="434" text-anchor="start" font-size="12" fill="#14171b">The orchestrator crashes before it writes its log.</text>
+<rect x="540" y="20" width="500" height="460" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>
+<text x="552" y="41.333333333333336" text-anchor="start" font-size="13" fill="#474e53" font-weight="600">style: choreography</text>
+<rect x="725" y="65" width="130" height="60" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="790" y="99.16666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Caller</text>
+<rect x="565" y="230" width="120" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="625" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Stock</text>
+<rect x="730" y="230" width="120" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="790" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Payments</text>
+<rect x="895" y="230" width="120" height="60" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="955" y="264.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Shipping</text>
+<polyline points="725,95 625,95 625,230" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="608.5" y="156" width="33" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="625" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#374151">start</text>
-<polyline points="685,248 730,248" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<polyline points="850,248 895,248" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<polyline points="955,230 955,95 855,95" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="625" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">start</text>
+<polyline points="685,248 730,248" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="850,248 895,248" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="955,230 955,95 855,95" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="927.7" y="156" width="54.6" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="955" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#374151">completed</text>
-<polyline points="895,272 850,272" fill="none" stroke="#374151" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
-<polyline points="730,272 685,272" fill="none" stroke="#374151" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
-<text x="790" y="214" text-anchor="middle" font-size="12" fill="#1f2937">events: done</text>
-<text x="790" y="314" text-anchor="middle" font-size="12" fill="#4b5563">dashed: refused or undone</text>
-<text x="565" y="354" text-anchor="start" font-size="12" fill="#b91c1c" font-weight="600">What usually goes wrong</text>
-<text x="565" y="384" text-anchor="start" font-size="12" fill="#1f2937">An event is lost: nobody carries on, nobody notices.</text>
-<text x="565" y="414" text-anchor="start" font-size="12" fill="#1f2937">A duplicate spreads to every later service.</text>
-<text x="565" y="444" text-anchor="start" font-size="12" fill="#1f2937">The undo has to travel back the same way.</text>
+<text x="955" y="168.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">completed</text>
+<polyline points="895,272 850,272" fill="none" stroke="#14171b" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<polyline points="730,272 685,272" fill="none" stroke="#14171b" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="790" y="214" text-anchor="middle" font-size="12" fill="#14171b">events: done</text>
+<text x="790" y="314" text-anchor="middle" font-size="12" fill="#474e53">dashed: refused or undone</text>
+<text x="565" y="354" text-anchor="start" font-size="12" fill="#ad2415" font-weight="600">What usually goes wrong</text>
+<text x="565" y="384" text-anchor="start" font-size="12" fill="#14171b">An event is lost: nobody carries on, nobody notices.</text>
+<text x="565" y="414" text-anchor="start" font-size="12" fill="#14171b">A duplicate spreads to every later service.</text>
+<text x="565" y="444" text-anchor="start" font-size="12" fill="#14171b">The undo has to travel back the same way.</text>
 </svg>

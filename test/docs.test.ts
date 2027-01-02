@@ -41,7 +41,7 @@ test('the docs load nothing from outside and their links resolve', () => {
   for (const page of pages) {
     const text = read(page);
     assert.doesNotMatch(text, /<script|<iframe|@import|url\(|style="/, `${page} must stay plain HTML`);
-    assert.deepEqual([...text.matchAll(/<link[^>]*href="([^"]+)"/g)].map((m) => m[1]), ['style.css']);
+    assert.deepEqual([...text.matchAll(/<link rel="(?!canonical)[a-z]+" href="([^"]+)"/g)].map((m) => m[1]), ['favicon.svg', 'theme.css', 'style.css']);
     for (const [, src] of text.matchAll(/<img[^>]*src="([^"]+)"/g)) assert.ok(/^diagrams\/[a-z-]+\.svg$/.test(src!) && existsSync(new URL(src!, dir)), `${page} shows ${src}`);
     for (const [, href] of text.matchAll(/<a[^>]*href="([^"]+)"/g)) {
       if (href!.startsWith('https://') || href === '../') continue;

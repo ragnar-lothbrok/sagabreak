@@ -1,74 +1,74 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 560" width="1060" height="560" font-family="Helvetica, Arial, sans-serif" role="img"><title>Parts of sagabreak</title>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#374151"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#b91c1c" stroke-width="2"/></marker></defs>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14171b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#ad2415" stroke-width="2"/></marker></defs>
 <rect width="1060" height="560" fill="#ffffff"/>
-<rect x="20" y="20" width="230" height="520" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>
-<text x="32" y="41.333333333333336" text-anchor="start" font-size="13" fill="#4b5563" font-weight="600">This repository</text>
-<rect x="45" y="60" width="180" height="60" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="135" y="85.91666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Sample sagas</text>
-<text x="135" y="102.41666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">samples/</text>
-<rect x="45" y="160" width="180" height="60" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="135" y="185.91666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Engine, page, command line</text>
-<text x="135" y="202.41666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937">src/</text>
-<rect x="45" y="260" width="180" height="60" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="135" y="285.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Docs pages</text>
-<text x="135" y="302.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">docs/</text>
-<rect x="45" y="360" width="180" height="60" rx="7" fill="#fef3c7" stroke="#b45309"/>
-<text x="135" y="385.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Build script</text>
-<text x="135" y="402.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">build.mjs</text>
-<rect x="45" y="460" width="180" height="60" rx="7" fill="#fef3c7" stroke="#b45309"/>
-<text x="135" y="485.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">GitHub Actions</text>
-<text x="135" y="502.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">check, test, publish</text>
-<polyline points="135,120 135,160" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="20" y="20" width="230" height="520" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>
+<text x="32" y="41.333333333333336" text-anchor="start" font-size="13" fill="#474e53" font-weight="600">This repository</text>
+<rect x="45" y="60" width="180" height="60" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="135" y="85.91666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Sample sagas</text>
+<text x="135" y="102.41666666666667" text-anchor="middle" font-size="12.5" fill="#14171b">samples/</text>
+<rect x="45" y="160" width="180" height="60" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="135" y="185.91666666666666" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Engine, page, command line</text>
+<text x="135" y="202.41666666666666" text-anchor="middle" font-size="12.5" fill="#14171b">src/</text>
+<rect x="45" y="260" width="180" height="60" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="135" y="285.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Docs pages</text>
+<text x="135" y="302.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">docs/</text>
+<rect x="45" y="360" width="180" height="60" rx="7" fill="#ffe79f" stroke="#744b00"/>
+<text x="135" y="385.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Build script</text>
+<text x="135" y="402.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">build.mjs</text>
+<rect x="45" y="460" width="180" height="60" rx="7" fill="#ffe79f" stroke="#744b00"/>
+<text x="135" y="485.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">GitHub Actions</text>
+<text x="135" y="502.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">check, test, publish</text>
+<polyline points="135,120 135,160" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="80.69999999999999" y="131" width="108.60000000000001" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="135" y="143.66666666666666" text-anchor="middle" font-size="11" fill="#374151">built into the page</text>
-<polyline points="135,320 135,360" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<polyline points="225,190 238,190 238,390 225,390" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<polyline points="135,420 135,460" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<rect x="300" y="460" width="170" height="60" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="385" y="485.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">GitHub Pages</text>
-<text x="385" y="502.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">static files only</text>
-<polyline points="225,490 300,490" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<rect x="510" y="20" width="530" height="290" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>
-<text x="522" y="41.333333333333336" text-anchor="start" font-size="13" fill="#4b5563" font-weight="600">Your browser: nothing you type leaves it</text>
-<rect x="540" y="135" width="170" height="70" rx="7" fill="#dbeafe" stroke="#2563eb"/>
-<text x="625" y="165.91666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Page</text>
-<text x="625" y="182.41666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937">src/web/</text>
-<rect x="840" y="135" width="170" height="70" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="925" y="165.91666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Engine</text>
-<text x="925" y="182.41666666666666" text-anchor="middle" font-size="12.5" fill="#1f2937">src/engine/</text>
-<rect x="540" y="235" width="170" height="55" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="625" y="258.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Address bar</text>
-<text x="625" y="274.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">the part after #</text>
-<rect x="540" y="50" width="170" height="55" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="625" y="81.66666666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Saved YAML file</text>
-<polyline points="710,156 840,156" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="135" y="143.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">built into the page</text>
+<polyline points="135,320 135,360" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="225,190 238,190 238,390 225,390" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="135,420 135,460" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="300" y="460" width="170" height="60" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="385" y="485.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">GitHub Pages</text>
+<text x="385" y="502.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">static files only</text>
+<polyline points="225,490 300,490" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="510" y="20" width="530" height="290" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>
+<text x="522" y="41.333333333333336" text-anchor="start" font-size="13" fill="#474e53" font-weight="600">Your browser: nothing you type leaves it</text>
+<rect x="540" y="135" width="170" height="70" rx="7" fill="#dfe6f7" stroke="#1c469f"/>
+<text x="625" y="165.91666666666666" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Page</text>
+<text x="625" y="182.41666666666666" text-anchor="middle" font-size="12.5" fill="#14171b">src/web/</text>
+<rect x="840" y="135" width="170" height="70" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="925" y="165.91666666666666" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Engine</text>
+<text x="925" y="182.41666666666666" text-anchor="middle" font-size="12.5" fill="#14171b">src/engine/</text>
+<rect x="540" y="235" width="170" height="55" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="625" y="258.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Address bar</text>
+<text x="625" y="274.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">the part after #</text>
+<rect x="540" y="50" width="170" height="55" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="625" y="81.66666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Saved YAML file</text>
+<polyline points="710,156 840,156" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="739.6" y="147" width="70.80000000000001" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="775" y="159.66666666666666" text-anchor="middle" font-size="11" fill="#374151">saga, limits</text>
-<polyline points="840,184 710,184" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="775" y="159.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">saga, limits</text>
+<polyline points="840,184 710,184" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="718" y="175" width="114" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="775" y="187.66666666666666" text-anchor="middle" font-size="11" fill="#374151">results, runs, fixes</text>
-<polyline points="625,135 625,105" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="775" y="187.66666666666666" text-anchor="middle" font-size="11" fill="#14171b">results, runs, fixes</text>
+<polyline points="625,135 625,105" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="589.6" y="111" width="70.80000000000001" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="625" y="123.66666666666667" text-anchor="middle" font-size="11" fill="#374151">Save as file</text>
-<polyline points="625,205 625,235" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
-<polyline points="385,460 385,170 540,170" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="625" y="123.66666666666667" text-anchor="middle" font-size="11" fill="#14171b">Save as file</text>
+<polyline points="625,205 625,235" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<polyline points="385,460 385,170 540,170" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 <rect x="360.3" y="291" width="119.4" height="18" fill="#ffffff" opacity="0.92"/>
-<text x="420" y="303.6666666666667" text-anchor="middle" font-size="11" fill="#374151">page, downloaded once</text>
-<rect x="510" y="340" width="530" height="200" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>
-<text x="522" y="361.3333333333333" text-anchor="start" font-size="13" fill="#4b5563" font-weight="600">Your terminal or build</text>
-<rect x="540" y="380" width="170" height="55" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="625" y="403.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Saga file</text>
-<text x="625" y="419.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">YAML or JSON</text>
-<rect x="540" y="465" width="170" height="55" rx="7" fill="#dbeafe" stroke="#2563eb"/>
-<text x="625" y="488.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Command line</text>
-<text x="625" y="504.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">src/cli.ts</text>
-<rect x="840" y="380" width="170" height="55" rx="7" fill="#dcfce7" stroke="#15803d"/>
-<text x="925" y="403.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Engine</text>
-<text x="925" y="419.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">the same code</text>
-<rect x="840" y="465" width="170" height="55" rx="7" fill="#f3f4f6" stroke="#6b7280"/>
-<text x="925" y="488.4166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937" font-weight="600">Report and exit code</text>
-<text x="925" y="504.9166666666667" text-anchor="middle" font-size="12.5" fill="#1f2937">text or JSON</text>
-<polyline points="625,435 625,465" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
-<polyline points="710,480.5 775,480.5 775,407.5 840,407.5" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
-<polyline points="710,500.5 840,500.5" fill="none" stroke="#374151" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="420" y="303.6666666666667" text-anchor="middle" font-size="11" fill="#14171b">page, downloaded once</text>
+<rect x="510" y="340" width="530" height="200" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>
+<text x="522" y="361.3333333333333" text-anchor="start" font-size="13" fill="#474e53" font-weight="600">Your terminal or build</text>
+<rect x="540" y="380" width="170" height="55" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="625" y="403.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Saga file</text>
+<text x="625" y="419.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">YAML or JSON</text>
+<rect x="540" y="465" width="170" height="55" rx="7" fill="#dfe6f7" stroke="#1c469f"/>
+<text x="625" y="488.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Command line</text>
+<text x="625" y="504.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">src/cli.ts</text>
+<rect x="840" y="380" width="170" height="55" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="925" y="403.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Engine</text>
+<text x="925" y="419.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">the same code</text>
+<rect x="840" y="465" width="170" height="55" rx="7" fill="#eceee9" stroke="#14171b"/>
+<text x="925" y="488.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Report and exit code</text>
+<text x="925" y="504.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">text or JSON</text>
+<polyline points="625,435 625,465" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="710,480.5 775,480.5 775,407.5 840,407.5" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<polyline points="710,500.5 840,500.5" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
 </svg>

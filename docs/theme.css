@@ -1,0 +1,31 @@
+/* The theme, used by the tool and by these docs. By day an ebony domino set lies on a pale stone table,
+   by night an ivory set lies on a dark one. Red is the failure. Blue is the undo falling back. */
+:root {
+  color-scheme: light dark;
+  --table: light-dark(#dde1de, #101317); --panel: light-dark(#f7f8f5, #1a1e24); --ink: light-dark(#14171b, #efe9da);
+  --soft: light-dark(#474e53, #aab0b6); --line: light-dark(#b4bbb8, #3b424c); --edge: light-dark(#6c7478, #7d8791);
+  --tile: light-dark(#14171b, #efe9da); --pip: light-dark(#f4efe2, #14171b); --pin: light-dark(#c79a3b, #9a7016);
+  --bad: light-dark(#ad2415, #ff8d73); --bad-bg: light-dark(#f8dcd5, #43211b);
+  --good: light-dark(#175c3e, #83d3a8); --good-bg: light-dark(#d9ebdf, #17352a);
+  --back: light-dark(#1c469f, #9ebbff); --warn: light-dark(#744b00, #ecc062); --now: light-dark(#ffe79f, #4b3f15);
+  --sans: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 20px; --s5: 32px; --s6: 56px;
+  --radius: 4px; --move: .24s cubic-bezier(.5, 0, .7, 1.4);
+}
+/* The switch turns the system setting around. It is plain CSS, so nothing is stored. */
+:root:has(#flip:checked) { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:has(#flip:checked) { color-scheme: light; } }
+@media (prefers-reduced-motion: reduce) { :root { --move: 0s; } }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--table); color: var(--ink); font-family: var(--sans); }
+a { color: var(--back); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--back); outline-offset: 2px; }
+
+/* The name is a domino: one half standing, one half going over. */
+.mark { display: inline-flex; font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: -.01em; text-decoration: none; color: var(--pip); }
+.mark b { font-weight: inherit; background: var(--tile); padding: 9px 10px 10px; border-radius: var(--radius) 0 0 var(--radius); }
+.mark b + b { background: var(--bad); color: var(--panel); border-radius: 0 var(--radius) var(--radius) 0; transform: rotate(7deg); transform-origin: 0 100%; margin-left: 2px; }
+.flip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; white-space: nowrap; }
+.flip input { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); }

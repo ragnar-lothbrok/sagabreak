@@ -43,7 +43,8 @@ test('the page opens with a result, plays it back and applies a fix', async () =
   assert.match(p.text('coverage'), /Explored [\d,]+ runs: every combination of up to 3 failures\. 2 of 2 rules can break\./);
   assert.match(p.text('verdict'), /no-money-made-or-lost is broken \(asha\.balance is 100, ben\.balance is 50\)/);
   const before = p.text('position');
-  p.$('next').click();
+  assert.match(before, /^(\d+) of \1$/, 'it opens on the end of the run');
+  p.$('prev').click();
   assert.notEqual(p.text('position'), before);
   assert.ok(p.$('diagram').querySelectorAll('g.ev').length > 5);
   p.button('Apply and run again').click();
@@ -51,6 +52,29 @@ test('the page opens with a result, plays it back and applies a fix', async () =
   assert.match(p.text('compare'), /Applied: Keep retrying give-to-ben until it answers/);
   assert.match(p.text('compare'), /broke before, held in every run now/);
   p.close();
+});
+
+test('the tiles show what each step has been through', async () => {
+  const p = await open('#sample=order&plan=send-parcel:do:1=reject');
+  const tiles = () => [...p.$('tiles').querySelectorAll('.tiles button')];
+  const dots = (b: Element) => [...b.querySelectorAll('.pips')].map((g) => g.querySelectorAll('circle').length);
+  assert.deepEqual(tiles().map((b) => b.querySelector('.word')!.textContent), ['undone', 'undone', 'nothing saved', 'not started']);
+  assert.deepEqual(tiles().map(dots), [[1, 1], [1, 1], [0, 0], [0, 0]]);
+  assert.match(tiles()[2]!.textContent!, /refused/);
+  assert.match(p.text('tiles'), /rolled back/);
+  p.$('first').click();
+  assert.ok(tiles().every((b) => /not started|nothing saved/.test(b.textContent!)));
+  assert.match(p.text('tiles'), /running/);
+  (tiles()[2] as HTMLButtonElement).click();
+  assert.match(p.text('now'), /send-parcel/);
+  p.$('last').click();
+  // A duplicate without a key: done twice, and said so.
+  p.choose('sample', 'order');
+  await p.until('the duplicate', () => /done twice/.test(p.text('tiles')));
+  p.close();
+  const two = await open('#sample=trip');
+  assert.equal(two.$('tiles').querySelectorAll('.lane').length, 2);
+  two.close();
 });
 
 test('the saved file is exactly what is in the box', async () => {
@@ -67,6 +91,7 @@ test('a mistake in the text is shown, and editing warns that the results are old
   box.value = box.value.replace('idempotent: true', 'idempotant: true');
   box.dispatchEvent(new p.w.Event('input'));
   assert.match(p.text('coverage'), /You changed the saga/);
+  assert.equal(p.$('changed').hidden, false);
   assert.equal(p.text('fixes'), '');
   p.$('find').click();
   await p.until('the error', () => !p.$('error').hidden);

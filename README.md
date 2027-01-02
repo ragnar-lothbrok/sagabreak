@@ -1,8 +1,12 @@
 # sagabreak
 
-sagabreak is a simulator for sagas: business transactions that span several services, such as "reserve stock, charge the card, send the parcel". You describe the saga in a short YAML file. sagabreak then breaks it in every way it can, within limits you set, and shows which failures leave the data wrong.
+sagabreak is a saga pattern simulator for microservices. A saga is a distributed transaction split into steps, such as "reserve stock, charge the card, send the parcel", where a failed step makes the earlier ones be undone. The hard part is the failures in between: a lost reply, a duplicate message, a crash before the log is written. sagabreak injects them into a small model of your saga and shows the shortest failure that leaves your data wrong.
 
-It is for people who design or review such a flow and want to find the missing idempotency key or the wrongly ordered step before the code is written. It is a design check: it runs a model of your saga, not your services.
+It is for backend developers, architects and reviewers who want to find the missing idempotency key or the wrongly ordered step before the code is written. It is a design check: it runs a model of your saga, not your services.
+
+![sagabreak playing back a failed order saga as a row of dominoes](docs/screenshots/desktop-light.png)
+
+Each tile is a step. It falls when the step is done, and falls back in blue when the step is undone. Dots on the top half count how often it was done, dots on the bottom half how often it was undone, and a red edge marks where a failure hit.
 
 **[Open the page](https://ragnar-lothbrok.github.io/sagabreak/)**. Nothing to install, and nothing you type leaves your browser.
 
@@ -55,6 +59,7 @@ There is no arrow from the browser back to GitHub Pages or to any other host. Th
 | Page | The text box, the rules list, playback, the sequence diagram, the fix buttons, the replay link and the save button. | `src/web/` |
 | Command line | `check` and `replay`, with text or JSON output and exit codes. | `src/cli.ts` |
 | Docs pages | Plain HTML and CSS, no script. | `docs/` |
+| Theme | Colours, type, spacing and motion for the page and the docs. The light and dark switch is plain CSS, so nothing is stored. | `docs/theme.css` |
 | Diagrams | The pictures in this README. Each `.drawio` file opens in draw.io, with an `.svg` of the same drawing next to it. | `docs/diagrams/` |
 | Sample sagas | Six broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
 | Build script | Bundles the engine, the command line and the page with esbuild, and copies the docs next to the page. | `build.mjs` |
@@ -205,6 +210,7 @@ erDiagram
     string fault
     string step
     list changed
+    string commit
     map state
   }
   DELIVERY {

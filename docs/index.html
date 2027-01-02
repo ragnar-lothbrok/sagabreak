@@ -3,15 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Overview · sagabreak</title>
-<meta name="description" content="What sagabreak is, who it is for and how its parts fit together.">
+<title>Saga failure testing explained | sagabreak docs</title>
+<meta name="description" content="What the sagabreak saga simulator does, who it is for, how its parts fit together, and what its results can and cannot tell you about a design.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/sagabreak/docs/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sagabreak">
+<meta property="og:title" content="Saga failure testing explained | sagabreak docs">
+<meta property="og:description" content="What the sagabreak saga simulator does, who it is for, how its parts fit together, and what its results can and cannot tell you about a design.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/sagabreak/docs/">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Four dominoes, one for each step of a saga. The third has failed, and the first two are falling back.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Saga failure testing explained | sagabreak docs">
+<meta name="twitter:description" content="What the sagabreak saga simulator does, who it is for, how its parts fit together, and what its results can and cannot tell you about a design.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
 </head>
 <body>
 <header>
-  <a class="name" href="index.html">saga<span>break</span></a>
-  <nav aria-label="Docs"><a href="index.html" aria-current="page">Overview</a> <a href="format.html">File format</a> <a href="cli.html">Command line</a> <a href="engine.html">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+  <a class="mark" href="index.html" aria-label="sagabreak docs"><b>saga</b><b>break</b></a>
+  <nav aria-label="Docs"><a href="index.html" aria-current="page">Overview</a> <a href="format.html">File format</a> <a href="cli.html">Command line</a> <a href="engine.html">Engine module</a> <a href="../">Open the tool</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a> <label class="flip"><input type="checkbox" id="flip"> Switch light and dark</label></nav>
 </header>
 <main>
 <h1>Find the failures your saga does not survive</h1>

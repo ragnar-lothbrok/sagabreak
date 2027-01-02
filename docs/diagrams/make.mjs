@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 const folder = process.argv[2] ? pathToFileURL(`${process.argv[2]}/`) : import.meta.url;
 
 const COLOURS = {
-  blue: ['#dbeafe', '#2563eb'], green: ['#dcfce7', '#15803d'], yellow: ['#fef3c7', '#b45309'],
-  red: ['#fee2e2', '#b91c1c'], grey: ['#f3f4f6', '#6b7280'],
+  blue: ['#dfe6f7', '#1c469f'], green: ['#d9ebdf', '#175c3e'], yellow: ['#ffe79f', '#744b00'],
+  red: ['#f8dcd5', '#ad2415'], grey: ['#eceee9', '#14171b'],
 };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -17,28 +17,28 @@ function diagram(title, w, h, draw) {
   let n = 2;
   const cell = (attrs, geometry) => cells.push(`<mxCell id="${n++}" parent="1" ${attrs}>${geometry}</mxCell>`);
   const geo = (x, y, bw, bh) => `<mxGeometry x="${x}" y="${y}" width="${bw}" height="${bh}" as="geometry"/>`;
-  const lines = (x, y, list, { anchor = 'middle', size = 13, bold = true, fill = '#1f2937' } = {}) => {
+  const lines = (x, y, list, { anchor = 'middle', size = 13, bold = true, fill = '#14171b' } = {}) => {
     const top = y - ((list.length - 1) * (size + 4)) / 2 + size / 3;
     list.forEach((t, i) => svg.push(`<text x="${x}" y="${top + i * (size + 4)}" text-anchor="${anchor}" font-size="${size}" fill="${fill}"${bold && i === 0 ? ' font-weight="600"' : ''}>${esc(t)}</text>`));
   };
   const api = {
     group(x, y, bw, bh, label) {
-      cell(`value="${esc(label)}" vertex="1" style="rounded=1;arcSize=3;html=1;fillColor=#fafafa;strokeColor=#9ca3af;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#4b5563;fontSize=13;"`, geo(x, y, bw, bh));
-      svg.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-dasharray="5 4"/>`);
-      lines(x + 12, y + 17, [label], { anchor: 'start', fill: '#4b5563' });
+      cell(`value="${esc(label)}" vertex="1" style="rounded=1;arcSize=3;html=1;fillColor=#f7f8f5;strokeColor=#6c7478;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#474e53;fontSize=13;"`, geo(x, y, bw, bh));
+      svg.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="10" fill="#f7f8f5" stroke="#6c7478" stroke-dasharray="5 4"/>`);
+      lines(x + 12, y + 17, [label], { anchor: 'start', fill: '#474e53' });
     },
     box(id, x, y, bw, bh, colour, ...text) {
       const [fill, stroke] = COLOURS[colour];
       boxes[id] = { x, y, w: bw, h: bh, cell: n };
       const label = text.map((t, i) => (i ? esc(t) : `<b>${esc(t)}</b>`)).join('<br>');
-      cell(`value="${esc(label)}" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=${fill};strokeColor=${stroke};"`, geo(x, y, bw, bh));
+      cell(`value="${esc(label)}" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#14171b;fillColor=${fill};strokeColor=${stroke};"`, geo(x, y, bw, bh));
       svg.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="7" fill="${fill}" stroke="${stroke}"/>`);
       lines(x + bw / 2, y + bh / 2, text, { size: 12.5 });
     },
     text(x, y, t, opts = {}) {
       const anchor = opts.anchor ?? 'start', width = Math.ceil(t.length * 7.2) + 10;
       const left = anchor === 'middle' ? x - width / 2 : x;
-      cell(`value="${esc(t)}" vertex="1" style="text;html=1;align=${anchor === 'middle' ? 'center' : 'left'};verticalAlign=middle;fontSize=${opts.size ?? 12};fontColor=${opts.fill ?? '#1f2937'};fontStyle=${opts.bold ? 1 : 0};"`, geo(left, y - 10, width, 20));
+      cell(`value="${esc(t)}" vertex="1" style="text;html=1;align=${anchor === 'middle' ? 'center' : 'left'};verticalAlign=middle;fontSize=${opts.size ?? 12};fontColor=${opts.fill ?? '#14171b'};fontStyle=${opts.bold ? 1 : 0};"`, geo(left, y - 10, width, 20));
       lines(x, y, [t], { anchor, size: opts.size ?? 12, bold: !!opts.bold, fill: opts.fill });
     },
     /** from and to are "box.side", side being l, r, t or b, with an optional shift along that side. */
@@ -49,7 +49,7 @@ function diagram(title, w, h, draw) {
         const p = { l: [b.x, b.y + b.h / 2 + d], r: [b.x + b.w, b.y + b.h / 2 + d], t: [b.x + b.w / 2 + d, b.y], b: [b.x + b.w / 2 + d, b.y + b.h] }[side];
         return { p, cell: b.cell, fx: (p[0] - b.x) / b.w, fy: (p[1] - b.y) / b.h };
       };
-      const a = end(from), z = end(to), pts = [a.p, ...via, z.p], colour = bad ? '#b91c1c' : '#374151';
+      const a = end(from), z = end(to), pts = [a.p, ...via, z.p], colour = bad ? '#ad2415' : '#14171b';
       cell(`value="${esc(label)}" edge="1" source="${a.cell}" target="${z.cell}" style="html=1;rounded=0;endArrow=${bad ? 'cross' : 'block'};endFill=1;${both ? 'startArrow=block;startFill=1;' : ''}strokeColor=${colour};fontColor=${colour};fontSize=11;labelBackgroundColor=#ffffff;${dashed ? 'dashed=1;' : ''}exitX=${a.fx};exitY=${a.fy};entryX=${z.fx};entryY=${z.fy};exitDx=0;exitDy=0;entryDx=0;entryDy=0;"`,
         `<mxGeometry relative="1" as="geometry">${via.length ? `<Array as="points">${via.map(([x, y]) => `<mxPoint x="${x}" y="${y}"/>`).join('')}</Array>` : ''}</mxGeometry>`);
       svg.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${colour}" stroke-width="1.4"${dashed ? ' stroke-dasharray="5 4"' : ''} marker-end="url(#${bad ? 'cross' : 'arrow'})"${both ? ' marker-start="url(#arrow)"' : ''}/>`);
@@ -64,7 +64,7 @@ function diagram(title, w, h, draw) {
   return {
     drawio: `<mxfile><diagram name="${esc(title)}"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="${w}" pageHeight="${h}"><root><mxCell id="0"/><mxCell id="1" parent="0"/>\n${cells.join('\n')}\n</root></mxGraphModel></diagram></mxfile>\n`,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="Helvetica, Arial, sans-serif" role="img"><title>${esc(title)}</title>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#374151"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#b91c1c" stroke-width="2"/></marker></defs>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14171b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#ad2415" stroke-width="2"/></marker></defs>
 <rect width="${w}" height="${h}" fill="#ffffff"/>\n${svg.join('\n')}\n</svg>\n`,
   };
 }
@@ -111,7 +111,7 @@ const all = {
     d.link('write.r', 'run.l'); d.link('run.r', 'rule.l'); d.link('rule.r', 'short.l', ''); d.link('short.r', 'fix.l');
     d.link('fix.b', 'write.b', 'apply the fix and run again', { via: [[960, 220], [105, 220]] });
     d.link('rule.t', 'run.t', 'next combination', { via: [[535, 50], [320, 50]] });
-    d.text(530, 268, 'Every result says how many runs were tried. "No rule broke" is not proof.', { anchor: 'middle', fill: '#4b5563' });
+    d.text(530, 268, 'Every result says how many runs were tried. "No rule broke" is not proof.', { anchor: 'middle', fill: '#474e53' });
   }),
   'two-styles': diagram('The same saga, orchestrated and choreographed', 1060, 500, (d) => {
     d.group(20, 20, 500, 460, 'style: orchestration');
@@ -122,7 +122,7 @@ const all = {
     d.link('orch.l', 'o1.t', '1. reserve', { both: true, via: [[110, 95]], at: [110, 165] });
     d.link('orch.b', 'o2.t', '2. charge', { both: true });
     d.link('orch.r', 'o3.t', '3. send', { both: true, via: [[430, 95]], at: [430, 165] });
-    ['What usually goes wrong', 'An answer is lost: was the work done?', 'A retry does the work a second time.', 'The orchestrator crashes before it writes its log.'].forEach((t, i) => d.text(45, 340 + i * 30, t, { bold: !i, fill: i ? '#1f2937' : '#b91c1c' }));
+    ['What usually goes wrong', 'An answer is lost: was the work done?', 'A retry does the work a second time.', 'The orchestrator crashes before it writes its log.'].forEach((t, i) => d.text(45, 340 + i * 30, t, { bold: !i, fill: i ? '#14171b' : '#ad2415' }));
     d.group(540, 20, 500, 460, 'style: choreography');
     d.box('c0', 725, 65, 130, 60, 'grey', 'Caller');
     d.box('c1', 565, 230, 120, 60, 'green', 'Stock');
@@ -133,14 +133,14 @@ const all = {
     d.link('c3.t', 'c0.r', 'completed', { via: [[955, 95]], at: [955, 165] });
     d.link('c3.l:12', 'c2.r:12', '', { dashed: true }); d.link('c2.l:12', 'c1.r:12', '', { dashed: true });
     d.text(790, 210, 'events: done', { anchor: 'middle' });
-    d.text(790, 310, 'dashed: refused or undone', { anchor: 'middle', fill: '#4b5563' });
-    ['What usually goes wrong', 'An event is lost: nobody carries on, nobody notices.', 'A duplicate spreads to every later service.', 'The undo has to travel back the same way.'].forEach((t, i) => d.text(565, 350 + i * 30, t, { bold: !i, fill: i ? '#1f2937' : '#b91c1c' }));
+    d.text(790, 310, 'dashed: refused or undone', { anchor: 'middle', fill: '#474e53' });
+    ['What usually goes wrong', 'An event is lost: nobody carries on, nobody notices.', 'A duplicate spreads to every later service.', 'The undo has to travel back the same way.'].forEach((t, i) => d.text(565, 350 + i * 30, t, { bold: !i, fill: i ? '#14171b' : '#ad2415' }));
   }),
   'two-sagas': diagram('Two sagas on the same data', 1060, 430, (d) => {
     const row = (y, label, list, note, bad) => {
       d.text(30, y - 42, label, { bold: true, size: 13 });
       list.forEach(([t, mine], i) => { d.box(`${y}-${i}`, 30 + i * 165, y - 24, 145, 48, mine ? 'blue' : 'yellow', ...t.split('|')); if (i) d.link(`${y}-${i - 1}.r`, `${y}-${i}.l`); });
-      d.text(695, y, note, { fill: bad ? '#b91c1c' : '#15803d', bold: true });
+      d.text(695, y, note, { fill: bad ? '#ad2415' : '#175c3e', bold: true });
     };
     d.box('k1', 30, 20, 145, 34, 'blue', 'First saga'); d.box('k2', 195, 20, 145, 34, 'yellow', 'Other saga');
     row(140, 'turns: whole. The other saga runs in one gap of the first.', [['take room', true], ['take car, room: no|gives the car back', false], ['take car', true]], 'One traveller gets the trip.');

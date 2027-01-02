@@ -1,7 +1,7 @@
 {
   "name": "sagabreak",
   "version": "0.1.0",
-  "description": "Breaks a saga (a multi-step transaction across services) in every way it can, within limits you set, and shows which failures leave the data wrong.",
+  "description": "Saga pattern simulator for microservices. Injects crashes, lost replies and duplicates into a model of your distributed transaction and shows the shortest failure that leaves your data wrong.",
   "license": "MIT",
   "author": "Raghunandan Gupta",
   "repository": {
@@ -11,11 +11,16 @@
   "homepage": "https://ragnar-lothbrok.github.io/sagabreak/",
   "keywords": [
     "saga",
+    "saga-pattern",
     "microservices",
     "distributed-transactions",
     "fault-injection",
+    "simulator",
+    "compensating-transaction",
     "idempotency",
-    "outbox"
+    "outbox",
+    "orchestration",
+    "choreography"
   ],
   "private": true,
   "type": "module",

@@ -3,34 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sagabreak: find the failures your saga does not survive</title>
-<meta name="description" content="Describe a saga, inject crashes, lost replies and duplicates, and see which failures leave the data wrong.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 16h9m8 0h9M12 9l8 14' stroke='%23c2371f' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Saga pattern simulator for microservices | sagabreak</title>
+<meta name="description" content="Simulate a saga across microservices. Inject crashes, lost replies and duplicates, and see the shortest failure that leaves your data wrong.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://ragnar-lothbrok.github.io/sagabreak/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sagabreak">
+<meta property="og:title" content="Saga pattern simulator for microservices | sagabreak">
+<meta property="og:description" content="Simulate a saga across microservices. Inject crashes, lost replies and duplicates, and see the shortest failure that leaves your data wrong.">
+<meta property="og:url" content="https://ragnar-lothbrok.github.io/sagabreak/">
+<meta property="og:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Four dominoes, one for each step of a saga. The third has failed, and the first two are falling back.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Saga pattern simulator for microservices | sagabreak">
+<meta name="twitter:description" content="Simulate a saga across microservices. Inject crashes, lost replies and duplicates, and see the shortest failure that leaves your data wrong.">
+<meta name="twitter:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "WebApplication",
+ "name": "sagabreak",
+ "url": "https://ragnar-lothbrok.github.io/sagabreak/",
+ "description": "Simulate a saga across microservices. Inject crashes, lost replies and duplicates, and see the shortest failure that leaves your data wrong.",
+ "applicationCategory": "DeveloperApplication",
+ "operatingSystem": "Any, in a web browser",
+ "isAccessibleForFree": true,
+ "license": "https://opensource.org/license/mit",
+ "sameAs": "https://github.com/ragnar-lothbrok/sagabreak"
+}
+</script>
 </head>
 <body>
 <header class="top">
+  <a class="mark" href="./" aria-label="sagabreak"><b>saga</b><b>break</b></a>
   <div>
-    <h1>saga<span>break</span></h1>
-    <p>Describe a transaction that spans several services. This page breaks it in every way it can, within the limits you set, and shows which failures leave the data wrong.</p>
+    <h1>Saga pattern simulator: find the failures your saga does not survive</h1>
+    <p>Runs a model of your transaction with crashes, lost replies and duplicates, and shows the shortest way to break it.</p>
   </div>
-  <nav><a href="docs/">Docs</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a></nav>
+  <nav aria-label="Site"><a href="docs/">Docs</a> <a href="https://github.com/ragnar-lothbrok/sagabreak">Code</a> <label class="flip"><input type="checkbox" id="flip"> Switch light and dark</label></nav>
 </header>
-<main>
+<main id="tool">
+  <div class="pick" role="group" aria-label="What to check">
+    <label>Saga <select id="sample"></select></label>
+    <label>Failures per run, up to <select id="max-faults"></select></label>
+    <label>Stop after <select id="max-runs"></select> runs</label>
+    <button id="find" class="main">Find failures</button>
+  </div>
+
+  <section class="results" aria-labelledby="h-results">
+    <h2 id="h-results">Rules</h2>
+    <p id="coverage" class="coverage" role="status"></p>
+    <div id="compare" hidden></div>
+    <ul id="rules"></ul>
+  </section>
+
+  <section class="play" aria-labelledby="h-play" id="play">
+    <div class="row">
+      <h2 id="h-play">Playback</h2>
+      <button id="copy">Copy link to this run</button>
+    </div>
+    <p id="verdict" class="verdict"></p>
+    <div id="plan" class="plan"></div>
+    <div id="tiles"></div>
+    <p class="legend">Each tile is a step. Dots on the top half: times done. Dots on the bottom half: times undone. A blue tile has fallen back.</p>
+    <div class="controls">
+      <button id="first" aria-label="First message">|&lt;</button>
+      <button id="prev">Back</button>
+      <button id="toggle">Play</button>
+      <button id="next">Next</button>
+      <button id="last" aria-label="Last message">&gt;|</button>
+      <span id="position"></span>
+    </div>
+    <p id="now" class="now" aria-live="polite"></p>
+    <div id="state" class="state"></div>
+    <div id="diagram" class="diagram" tabindex="0" role="group" aria-label="Sequence diagram. Use the left and right arrow keys to move."></div>
+    <div id="fixes"></div>
+  </section>
+
   <section class="model" aria-labelledby="h-model">
     <div class="row">
       <h2 id="h-model">Your saga</h2>
-      <label class="inline">Start from <select id="sample"></select></label>
-    </div>
-    <textarea id="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Saga in YAML or JSON"></textarea>
-    <p id="error" class="error" role="alert" hidden></p>
-    <div class="row run">
-      <label class="inline">Failures per run, up to <select id="max-faults"></select></label>
-      <label class="inline">Stop after <select id="max-runs"></select> runs</label>
       <button id="save" title="Download the saga in the box as a YAML file">Save as file</button>
-      <button id="find" class="main">Find failures</button>
     </div>
+    <p id="error" class="error" role="alert" hidden></p>
+    <textarea id="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Saga in YAML or JSON"></textarea>
+    <button id="changed" hidden>Check the changed saga</button>
     <details>
       <summary>What each setting means</summary>
       <dl>
@@ -50,35 +112,38 @@
       </dl>
     </details>
   </section>
-
-  <section class="results" aria-labelledby="h-results">
-    <h2 id="h-results">Rules</h2>
-    <p id="coverage" class="coverage" role="status"></p>
-    <div id="compare" hidden></div>
-    <ul id="rules"></ul>
-  </section>
-
-  <section class="play" aria-labelledby="h-play" id="play">
-    <div class="row">
-      <h2 id="h-play">Playback</h2>
-      <button id="copy">Copy link to this run</button>
-    </div>
-    <div id="plan" class="plan"></div>
-    <p id="verdict" class="verdict"></p>
-    <div class="controls">
-      <button id="first" aria-label="First message">|&lt;</button>
-      <button id="prev">Back</button>
-      <button id="toggle">Play</button>
-      <button id="next">Next</button>
-      <button id="last" aria-label="Last message">&gt;|</button>
-      <span id="position"></span>
-    </div>
-    <p id="now" class="now" aria-live="polite"></p>
-    <div id="state" class="state"></div>
-    <div id="diagram" class="diagram" tabindex="0" role="group" aria-label="Sequence diagram. Use the left and right arrow keys to move."></div>
-    <div id="fixes"></div>
-  </section>
 </main>
+
+<article class="about">
+  <section>
+    <h2>Test a saga before you write it</h2>
+    <p>A saga is one business transaction split into steps across services, such as reserving stock, charging a card and sending a parcel. There is no shared database transaction. When a step fails, the earlier steps are undone by compensating transactions.</p>
+    <p>sagabreak runs a small model of your saga with crashes, lost replies, duplicate messages, delays and outages. It tries every combination within the limits you set, and shows the shortest one that breaks each of your rules.</p>
+    <h3>Who it is for</h3>
+    <p>Backend developers, architects and reviewers who work on a flow across several microservices, and want to find the missing idempotency key or the wrongly ordered step while it is still a design.</p>
+    <h3>How to use it</h3>
+    <ol>
+      <li>Pick an example above, or write your own services, steps, undo actions and rules.</li>
+      <li>Press Find failures. Each rule shows the fewest failures that break it.</li>
+      <li>Play the run back and watch which tiles fall, and which do not fall back.</li>
+      <li>Apply a suggested fix, or change the design, and check again.</li>
+    </ol>
+    <p>The <a href="docs/format.html">file format</a> lists every setting. The <a href="docs/cli.html">command line</a> runs the same check in a build.</p>
+  </section>
+  <section>
+    <h2>Common questions</h2>
+    <h3>What happens when a saga's reply is lost?</h3>
+    <p>The orchestrator cannot tell whether the work was done. If it takes silence as a no, it undoes the earlier steps but not this one, and the customer may pay for nothing. Open the wallet transfer example to see it happen.</p>
+    <h3>Why does a saga step need an idempotency key?</h3>
+    <p>Message queues usually deliver at least once, so the same request can arrive twice. Without a key, the service charges the card again. With one, it recognises the request and changes nothing.</p>
+    <h3>What if a compensating transaction fails too?</h3>
+    <p>It is tried again. When no tries are left, the message goes to a dead-letter queue, and the data stays wrong until someone replays it. You can check your design with and without that replay.</p>
+    <h3>Does it cover both orchestration and choreography?</h3>
+    <p>Yes. One setting switches between a central orchestrator and services that react to each other's events.</p>
+    <h3>Does it test my running services?</h3>
+    <p>No. It checks the model you describe here, in your browser. No failure found is not proof that the real system is safe.</p>
+  </section>
+</article>
 <footer>
   <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga, and a second one if you add it. More than two sagas at once, branches and parallel steps are not covered. Nothing you type leaves your browser, though a copied link contains your saga.</p>
   <p>Pattern sources: <a href="https://doi.org/10.1145/38713.38742">Garcia-Molina and Salem, Sagas (1987)</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/saga">Azure: Saga</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction">Azure: Compensating Transaction</a>, <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">Idempotent Consumer</a>, <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional Outbox</a>.</p>

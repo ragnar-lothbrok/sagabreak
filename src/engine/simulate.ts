@@ -24,6 +24,8 @@ export interface TraceEvent {
   lost?: boolean;
   fault?: Fault;
   step?: string;
+  /** Set when the service saved a change for this step: the change itself, or its undo. */
+  commit?: 'do' | 'undo';
   changed: string[];
   state: Record<string, Value>;
 }
@@ -147,7 +149,7 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
       const again = rec === 'applied' || rec === 'closed';
       const changed = apply(s.effects);
       seen.set(s.id, 'applied');
-      say({ ...at, label: `Commit: ${show(s.effects)}`, changed, tone: again && changed.length ? 'bad' : 'plain', detail: again && changed.length ? `${s.service} has no idempotency key for ${s.id}, so it does the work again.` : `${s.service} commits ${s.id} in its own database.` });
+      say({ ...at, commit: 'do', label: `Commit: ${show(s.effects)}`, changed, tone: again && changed.length ? 'bad' : 'plain', detail: again && changed.length ? `${s.service} has no idempotency key for ${s.id}, so it does the work again.` : `${s.service} commits ${s.id} in its own database.` });
       return 'ok';
     }
     if (s.undoIdempotent && rec !== 'applied') {
@@ -158,7 +160,7 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
     const changed = apply(s.undo!);
     const blind = rec !== 'applied';
     seen.set(s.id, 'closed');
-    say({ ...at, label: `Undo: ${show(s.undo!)}`, changed, tone: blind && changed.length ? 'bad' : 'plain', detail: blind && changed.length ? `There was no commit left to undo, but ${s.service} does not check, so it changes the data anyway.` : `${s.service} commits the compensation for ${s.id}.` });
+    say({ ...at, commit: 'undo', label: `Undo: ${show(s.undo!)}`, changed, tone: blind && changed.length ? 'bad' : 'plain', detail: blind && changed.length ? `There was no commit left to undo, but ${s.service} does not check, so it changes the data anyway.` : `${s.service} commits the compensation for ${s.id}.` });
     return 'ok';
   }
 
