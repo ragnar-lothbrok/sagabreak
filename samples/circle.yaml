@@ -1,0 +1,36 @@
+# Three friends, three things, one of each. Everybody takes what they need first and
+# then asks for the second thing. Any two of them get along. All three together can
+# each hold what the next one is waiting for, and then nobody goes anywhere.
+name: Three trips in a circle
+
+services:
+  cabin: { free: 1 }
+  car:   { free: 1 }
+  boat:  { free: 1 }
+
+steps:
+  - { id: my-cabin, service: cabin, do: free -= 1, undo: free += 1, requires: cabin.free >= 1, idempotent: true, undoIdempotent: true, onTimeout: undo-too }
+  - { id: my-car, service: car, do: free -= 1, undo: free += 1, requires: car.free >= 1, idempotent: true, undoIdempotent: true, onTimeout: undo-too }
+
+other:
+  - id: ben
+    name: Ben's trip
+    turns: step
+    steps:
+      - { id: ben-car, service: car, do: free -= 1, undo: free += 1, requires: car.free >= 1 }
+      - { id: ben-boat, service: boat, do: free -= 1, undo: free += 1, requires: boat.free >= 1 }
+  - id: chi
+    name: Chi's trip
+    turns: step
+    steps:
+      - { id: chi-boat, service: boat, do: free -= 1, undo: free += 1, requires: boat.free >= 1 }
+      - { id: chi-cabin, service: cabin, do: free -= 1, undo: free += 1, requires: cabin.free >= 1 }
+
+rules:
+  - id: someone-gets-away
+    when: ben.outcome == rolled_back and chi.outcome == rolled_back
+    then: saga.outcome == completed
+  - id: nothing-used-twice
+    then: cabin.free >= 0 and car.free >= 0 and boat.free >= 0
+
+limits: { maxFaults: 1 }

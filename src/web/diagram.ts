@@ -14,7 +14,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 export function drawDiagram(host: HTMLElement, saga: Saga, run: Run, pick: (i: number) => void): (i: number) => void {
   const lanes = [saga.style === 'choreography' ? CALLER : ORCHESTRATOR, ...saga.services];
   if (run.trace.some((e) => e.to === DEAD_LETTERS || e.from === DEAD_LETTERS)) lanes.push(DEAD_LETTERS);
-  if (saga.other) lanes.push(OTHER_SAGA);
+  for (const o of saga.others) lanes.push(o.id === 'other' ? OTHER_SAGA : o.id);
   const x = (name: string) => EDGE + lanes.indexOf(name) * LANE;
   const width = EDGE * 2 + (lanes.length - 1) * LANE;
   const height = run.trace.length * ROW + 10;

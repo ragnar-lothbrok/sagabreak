@@ -77,6 +77,49 @@ test('the tiles show what each step has been through', async () => {
   two.close();
 });
 
+test('parallel steps, skipped steps and several sagas are shown and can be reordered', async () => {
+  const p = await open('#sample=party&plan=');
+  const option = () => [...p.w.document.querySelectorAll('option')].find((o) => o.textContent === 'order-food goes first')!;
+  assert.ok(option());
+  const add = option().closest('select')!;
+  add.value = option().value;
+  add.dispatchEvent(new p.w.Event('change'));
+  assert.match(p.text('plan'), /order-food goes before hire-tent/);
+  const before = (a: string, b: string) => p.text('diagram').indexOf(a) < p.text('diagram').indexOf(b);
+  assert.ok(before('order-food', 'hire-tent'));
+  assert.match(p.text('tiles'), /after book-garden/);
+  p.close();
+  const dry = await open(`#saga=${Buffer.from(sampleText('party').replace('rain: 1', 'rain: 0')).toString('base64url')}&plan=`);
+  assert.match(dry.text('tiles'), /skipped/);
+  dry.close();
+  const many = await open('#sample=circle');
+  assert.equal(many.$('tiles').querySelectorAll('.lane').length, 3);
+  assert.match(many.text('plan'), /sends a message just before/);
+  many.close();
+});
+
+test('a saga file can be opened, and a file that is too long is refused', async () => {
+  const p = await open('#sample=wallet');
+  const input = p.$('file') as HTMLInputElement;
+  const give = (name: string, text: string) => {
+    const file = new p.w.File([text], name);
+    Object.assign(file, { text: async () => text });
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    input.dispatchEvent(new p.w.Event('change'));
+  };
+  give('mine.yaml', sampleText('order-fixed').replace(/^name: .*/m, 'name: From a file'));
+  await p.until('the file', () => /From a file/.test(p.text('tiles')));
+  await p.settled();
+  assert.equal(p.saved.length, 0);
+  give('broken.yaml', 'steps: 3');
+  await p.until('the mistake', () => !p.$('error').hidden);
+  const before = (p.$('text') as HTMLTextAreaElement).value;
+  give('long.yaml', 'x'.repeat(200_001));
+  await p.until('the refusal', () => /at most 200 kB/.test(p.text('error')));
+  assert.equal((p.$('text') as HTMLTextAreaElement).value, before);
+  p.close();
+});
+
 test('the saved file is exactly what is in the box', async () => {
   const p = await open('#sample=wallet-fixed');
   p.$('save').click();
@@ -129,7 +172,7 @@ test('a choreography is drawn and worded without an orchestrator', async () => {
 test('every sample in the list opens', async () => {
   const p = await open('#sample=wallet&failures=1');
   const names = [...(p.$('sample') as HTMLSelectElement).options].map((o) => o.value).filter(Boolean);
-  assert.equal(names.length, 14);
+  assert.equal(names.length, 18);
   for (const name of names) {
     const r = await open(`#sample=${name}&failures=1&runs=1000`);
     assert.equal(r.$('error').hidden, true, name);

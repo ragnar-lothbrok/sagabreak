@@ -37,7 +37,7 @@ test('two sagas can block each other only when they take turns', () => {
   const [fix] = suggestFixes(parseSaga(text), of(text)!, rule);
   assert.equal(fix!.title, 'Move their-car after their-room in the other saga');
   assert.ok(fix!.clears);
-  assert.deepEqual(parseSaga(editText(text, fix!.edits)).other!.steps.map((s) => s.id), ['their-room', 'their-car']);
+  assert.deepEqual(parseSaga(editText(text, fix!.edits)).others[0]!.steps.map((s) => s.id), ['their-room', 'their-car']);
 });
 
 test('messages of the other saga fail only when the file asks for it', () => {

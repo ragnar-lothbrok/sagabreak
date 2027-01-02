@@ -1,9 +1,9 @@
 import { explore, type Exploration, type Limits } from './explore.ts';
 import { editSaga, type Edit } from './format.ts';
-import { simulate } from './simulate.ts';
+import { simulate, waitsFor } from './simulate.ts';
 import type { PlannedFault, Saga, Step } from './types.ts';
 
-export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log' | 'longer wait' | 'watchdog';
+export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log' | 'longer wait' | 'one after the other' | 'watchdog';
 export interface Fix {
   pattern: Pattern;
   title: string;
@@ -22,7 +22,8 @@ export function candidates(saga: Saga): Fix[] {
   return [
     ...forSteps(saga, saga.steps, saga.style === 'orchestration'),
     // Its settings only matter when its messages can fail.
-    ...(saga.other?.failures ? forSteps(saga, saga.other.steps, true) : []),
+    ...saga.others.flatMap((o) => (o.failures && !o.copy ? forSteps(saga, o.steps, o.style === 'orchestration') : [])),
+    ...oneByOne(saga),
     ...sameOrder(saga),
     ...forFile(saga),
   ];
@@ -31,6 +32,8 @@ export function candidates(saga: Saga): Fix[] {
 function forSteps(saga: Saga, steps: Step[], orchestrated: boolean): Fix[] {
   const out: Fix[] = [];
   const lastCanFail = steps.map((s) => s.canFail).lastIndexOf(true);
+  // With "after", the order in the file is not the order of the run.
+  const ordered = steps.every((s) => !s.after);
   const reply = orchestrated ? 'answer' : 'event';
   const replay = replayEdit(saga);
   steps.forEach((s, i) => {
@@ -75,12 +78,12 @@ function forSteps(saga: Saga, steps: Step[], orchestrated: boolean): Fix[] {
       edits: [{ set: 'step', step, key: 'outbox', value: true }],
     });
     // Only offered when something can see the change too early: a second saga, or a rule that is checked all the time.
-    if ((saga.other || saga.rules.some((r) => r.always)) && s.undo && i < lastCanFail) out.push({
+    if (ordered && (saga.others.length || saga.rules.some((r) => r.always)) && s.undo && i < lastCanFail) out.push({
       pattern: 'reorder', title: `Move ${step} after ${steps[lastCanFail]!.id}`,
-      why: `${saga.other ? 'Another saga' : 'Everyone else'} can see what ${step} changed before this saga is sure to finish. After every step that can still say no, there is nothing left to take back. Check that the new order makes sense for your business.`,
+      why: `${saga.others.length ? 'Another saga' : 'Everyone else'} can see what ${step} changed before this saga is sure to finish. After every step that can still say no, there is nothing left to take back. Check that the new order makes sense for your business.`,
       edits: [{ set: 'move', step, after: steps[lastCanFail]!.id }],
     });
-    if (!s.undo && i < lastCanFail) out.push({
+    if (ordered && !s.undo && i < lastCanFail) out.push({
       pattern: 'reorder', title: `Move ${step} after ${steps[lastCanFail]!.id}`,
       why: `${step} cannot be undone, so it should run after every step that can still say no. Check that the new order makes sense for your business.`,
       edits: [{ set: 'move', step, after: steps[lastCanFail]!.id }],
@@ -89,19 +92,40 @@ function forSteps(saga: Saga, steps: Step[], orchestrated: boolean): Fix[] {
   return out;
 }
 
-/** Two sagas that take the same things in opposite order can block each other. */
+/** Steps that run at the same time cannot wait for each other's answer. */
+function oneByOne(saga: Saga): Fix[] {
+  if (saga.steps.every((s) => !s.after)) return [];
+  const needs = waitsFor(saga.steps);
+  const before = (i: number): number[] => [...new Set(needs[i]!.flatMap((k) => [k, ...before(k)]))];
+  return saga.steps.flatMap((s, i): Fix[] => {
+    const known = before(i), open = saga.steps.slice(0, i).filter((x, k) => x.canFail && !known.includes(k)).map((x) => x.id);
+    if (!open.length) return [];
+    const through = saga.steps.flatMap((x, k) => (open.includes(x.id) ? before(k) : [])).map((k) => saga.steps[k]!.id);
+    return [{
+      pattern: 'one after the other', title: `Start ${s.id} only after ${open.join(' and ')}`,
+      why: `They run at the same time now, so ${s.id} can be done before it is known whether ${open.join(' and ')} will be refused. Waiting makes the saga slower and leaves less to undo.`,
+      edits: [{ set: 'step', step: s.id, key: 'after', value: [...needs[i]!.map((k) => saga.steps[k]!.id).filter((x) => !open.includes(x) && !through.includes(x)), ...open] }],
+    }];
+  });
+}
+
+/** Sagas that take the same things in different orders can block each other, two at a time or in a circle. */
 function sameOrder(saga: Saga): Fix[] {
-  const theirs = saga.other?.steps ?? [];
-  const place = (service: string) => saga.steps.findIndex((s) => s.service === service);
+  if ([saga, ...saga.others].some((x) => x.steps.some((s) => s.after))) return [];
+  // The order in which the file first uses the services is the one that everybody is asked to follow.
+  const order = [...new Set([saga, ...saga.others].flatMap((x) => x.steps.map((s) => s.service)))];
   const out: Fix[] = [];
-  theirs.forEach((a, i) => theirs.slice(i + 1).forEach((b) => {
-    if (place(b.service) < 0 || place(a.service) <= place(b.service)) return;
-    out.push({
-      pattern: 'reorder', title: `Move ${a.id} after ${b.id} in the other saga`,
-      why: `Both sagas then use ${b.service} before ${a.service}. Whoever is first there is first everywhere, so they cannot each hold what the other one needs.`,
-      edits: [{ set: 'move', step: a.id, after: b.id }],
-    });
-  }));
+  for (const o of saga.others) {
+    if (o.copy) continue;
+    o.steps.forEach((a, i) => o.steps.slice(i + 1).forEach((b) => {
+      if (order.indexOf(a.service) <= order.indexOf(b.service)) return;
+      out.push({
+        pattern: 'reorder', title: `Move ${a.id} after ${b.id} in ${o.id === 'other' ? 'the other saga' : o.id}`,
+        why: `${o.id === 'other' ? 'Both sagas' : 'All sagas'} then use ${b.service} before ${a.service}. Whoever is first there is first everywhere, so they cannot each hold what the next one needs.`,
+        edits: [{ set: 'move', step: a.id, after: b.id }],
+      });
+    }));
+  }
   return out;
 }
 

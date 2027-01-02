@@ -11,9 +11,13 @@ import tripFixed from '../../samples/trip-fixed.yaml';
 import course from '../../samples/course.yaml';
 import courseFixed from '../../samples/course-fixed.yaml';
 import {
-  addressOf, count, describeCoverage, describeEnd, describeFault, describePlan, editText, EVENT_NAMES, explore, FAULT_NAMES,
-  faultCount, isMarker, OTHER_STARTS, OTHER_STEP, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type PlannedFault, type Run, type Saga,
+  addressOf, AHEAD, ANY_DELAY, count, describeCoverage, describeEnd, describeFault, describePlan, editText, EVENT_NAMES, explore, FAULT_NAMES,
+  faultCount, isMarker, OTHER_STARTS, OTHER_STEP, parsePlan, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type PlannedFault, type Run, type Saga,
 } from '../engine/index.ts';
+import circle from '../../samples/circle.yaml';
+import circleFixed from '../../samples/circle-fixed.yaml';
+import party from '../../samples/party.yaml';
+import partyFixed from '../../samples/party-fixed.yaml';
 import slow from '../../samples/slow.yaml';
 import slowFixed from '../../samples/slow-fixed.yaml';
 import { drawDiagram } from './diagram.ts';
@@ -29,6 +33,8 @@ const SAMPLES: Record<string, [string, string]> = {
   trip: ['Two sagas taking turns', trip], 'trip-fixed': ['Two sagas taking turns, fixed', tripFixed],
   course: ['No orchestrator, only events', course], 'course-fixed': ['No orchestrator, only events, fixed', courseFixed],
   slow: ['A slow bank, in seconds', slow], 'slow-fixed': ['A slow bank, in seconds, fixed', slowFixed],
+  party: ['Steps at the same time', party], 'party-fixed': ['Steps at the same time, fixed', partyFixed],
+  circle: ['Three sagas in a circle', circle], 'circle-fixed': ['Three sagas in a circle, fixed', circleFixed],
 };
 const FAULT_CHOICES = [1, 2, 3, 4, 5];
 const RUN_CHOICES = [1000, 10_000, 60_000, 200_000];
@@ -184,31 +190,35 @@ const link = () => {
 function drawPlan() {
   const box = $('plan');
   box.replaceChildren(el('span', {}, plan.some((p) => !isMarker(p)) ? 'Failures in this run:' : 'No failures in this run.'));
-  if (saga.other && !plan.some(isMarker)) box.append(el('span', { className: 'chip' }, 'the other saga runs after this one is over'));
+  if (saga.others.length && !plan.some((p) => p.fault === OTHER_STARTS || p.fault === OTHER_STEP)) box.append(el('span', { className: 'chip calm' }, saga.others.length > 1 ? 'the other sagas run after this one is over' : 'the other saga runs after this one is over'));
   plan.forEach((p, i) => {
     const address = addressOf(p.step, p.action, p.attempt);
-    const never = run.unused.includes(isMarker(p) ? `${address}=${p.fault}` : address);
+    const never = run.unused.includes(isMarker(p) ? `${address}=${p.fault}${p.who ? `.${p.who}` : ''}` : address);
     const x = el('button', { title: 'Remove this failure', onclick: () => { stop(); load(plan.filter((_, k) => k !== i)); } }, '✕');
     x.setAttribute('aria-label', `Remove ${describeFault(p, saga.style)}`);
-    box.append(el('span', { className: 'chip' }, describeFault(p, saga.style) + (never ? ' (never happened)' : ''), x));
+    box.append(el('span', { className: `chip${isMarker(p) ? ' calm' : ''}` }, describeFault(p, saga.style) + (never ? ' (never happened)' : ''), x));
   });
   const add = el('select', {}, new Option('Add a failure…', ''));
   add.setAttribute('aria-label', 'Add a failure to this run');
   for (const d of run.deliveries) {
-    const taken = (marker: boolean) => plan.some((p) => isMarker(p) === marker && addressOf(p.step, p.action, p.attempt) === d.address);
+    const taken = plan.some((p) => !isMarker(p) && addressOf(p.step, p.action, p.attempt) === d.address);
     const [step, action, attempt] = d.address.split(':') as [string, 'do' | 'undo', string];
     const group = el('optgroup', { label: `${action === 'undo' ? 'undo ' : ''}${step}${attempt === '1' ? '' : ` (${saga.style === 'choreography' ? 'delivery' : 'try'} ${attempt})`}` });
-    if (!taken(false)) for (const f of d.faults) group.append(new Option((saga.style === 'choreography' && EVENT_NAMES[f]) || FAULT_NAMES[f], `${d.address}=${f}`));
-    if (d.main && saga.other?.turns === 'whole' && !taken(true)) group.append(new Option('the other saga runs just before this', `${d.address}=${OTHER_STARTS}`));
-    if (d.main && saga.other?.turns === 'step') group.append(new Option('the other saga sends a message just before this', `${d.address}=${OTHER_STEP}`));
+    if (!taken) for (const f of d.faults) {
+      if (f === ANY_DELAY) for (const n of [2, 3, 4, 5]) group.append(new Option(`arrives after ${n} more messages`, `${d.address}=${f}.${n}`));
+      else group.append(new Option((saga.style === 'choreography' && EVENT_NAMES[f]) || FAULT_NAMES[f], `${d.address}=${f}`));
+    }
+    for (const g of d.guests) {
+      const who = g.who ?? 'the other saga';
+      group.append(new Option(g.fault === AHEAD ? `${who} goes first` : g.fault === OTHER_STARTS ? `${who} runs just before this` : `${who} sends a message just before this`, `${d.address}=${g.fault}${g.who ? `.${g.who}` : ''}`));
+    }
     if (group.children.length) add.append(group);
   }
   add.onchange = () => {
-    const [address, fault] = add.value.split('=') as [string, PlannedFault['fault']];
-    const [step, action, attempt] = address.split(':') as [string, 'do' | 'undo', string];
+    const added = parsePlan(add.value)[0]!;
     stop();
-    // A whole run of the other saga happens once, so a new start point replaces the old one.
-    load([...plan.filter((p) => fault !== OTHER_STARTS || !isMarker(p)), { step, action, attempt: Number(attempt), fault }]);
+    // A saga runs as a whole only once, so a new start point replaces the old one.
+    load([...plan.filter((p) => added.fault !== OTHER_STARTS || p.fault !== OTHER_STARTS || p.who !== added.who), added]);
   };
   box.append(add);
 }
@@ -245,7 +255,7 @@ async function fixes() {
   const found = suggestFixes(saga, plan, target, limits());
   box.replaceChildren(el('h3', {}, `Likely fixes for ${target}`), el('p', {}, found.length
     ? 'Each one was tried on this sequence and stops it from breaking the rule. Then the whole search was run again.'
-    : `No single change or pair of changes known to this page stops this sequence. Check the rule itself, or the order of the steps.${saga.other ? ' When the other saga is part of the failure, a condition (requires) on the step that reads the shared data can also help.' : ''}`));
+    : `No single change or pair of changes known to this page stops this sequence. Check the rule itself, or the order of the steps.${saga.others.length ? ' When another saga is part of the failure, a condition (requires) on the step that reads the shared data can also help.' : ''}`));
   for (const f of found) {
     const mineAfter = f.after.rules.find((r) => r.id === target)!;
     const others = f.after.rules.filter((r) => r.shortest && r.id !== target).length;
@@ -300,6 +310,19 @@ $('toggle').onclick = () => {
 $('diagram').onkeydown = (e) => {
   const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (d) { e.preventDefault(); stop(); go(at + d); }
+};
+$('open').onclick = () => $('file').click();
+$<HTMLInputElement>('file').onchange = async () => {
+  const input = $<HTMLInputElement>('file'), file = input.files?.[0];
+  // Empty it, so that choosing the same file again after an edit still counts as a change.
+  if (!file) return;
+  const wrong = file.size > 200_000 ? `${file.name} is ${count(Math.round(file.size / 1000), 'kB')} long. A saga file is at most 200 kB.` : '';
+  const read = wrong ? '' : await file.text();
+  input.value = '';
+  if (wrong) { fail(wrong); return; }
+  text.value = read;
+  text.dispatchEvent(new Event('input'));
+  void find();
 };
 $('save').onclick = () => {
   // The file is made in the browser from the text in the box. Nothing is sent anywhere.

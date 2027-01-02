@@ -1,0 +1,57 @@
+# The same party. Tent and band are still asked at the same time, but the food, which
+# cannot be taken back, is ordered when both have said yes.
+name: Plan a party, fixed
+
+services:
+  garden:  { booked: 0, rain: 1 }
+  band:    { booked: 0 }
+  kitchen: { meals: 0 }
+  tents:   { out: 0 }
+
+deadLetters: replay
+
+steps:
+  - id: book-garden
+    service: garden
+    do: booked += 1
+    undo: booked -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: hire-tent
+    service: tents
+    after: book-garden
+    when: garden.rain == 1
+    do: out += 1
+    undo: out -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: book-band
+    service: band
+    after: book-garden
+    do: booked += 1
+    undo: booked -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: order-food
+    service: kitchen
+    after: [hire-tent, book-band]
+    do: meals += 40
+    canFail: false
+    idempotent: true
+    onTimeout: wait
+
+rules:
+  - id: food-means-party
+    when: kitchen.meals > 0
+    then: band.booked == 1
+  - id: nothing-left-behind
+    when: saga.outcome == rolled_back
+    then: garden.booked + band.booked + tents.out == 0
+
+limits: { maxFaults: 2 }

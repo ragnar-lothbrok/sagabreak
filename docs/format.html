@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saga YAML file format and failures | sagabreak docs</title>
-<meta name="description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, choreography, rules and the nine failures, with their defaults.">
+<meta name="description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, parallel steps, time limits, rules and failures, with their defaults.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://ragnar-lothbrok.github.io/sagabreak/docs/format.html">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="sagabreak">
 <meta property="og:title" content="Saga YAML file format and failures | sagabreak docs">
-<meta property="og:description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, choreography, rules and the nine failures, with their defaults.">
+<meta property="og:description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, parallel steps, time limits, rules and failures, with their defaults.">
 <meta property="og:url" content="https://ragnar-lothbrok.github.io/sagabreak/docs/format.html">
 <meta property="og:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
 <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="Four dominoes, one for each step of a saga. The third has failed, and the first two are falling back.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Saga YAML file format and failures | sagabreak docs">
-<meta name="twitter:description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, choreography, rules and the nine failures, with their defaults.">
+<meta name="twitter:description" content="Every key of a sagabreak saga file: steps, undo, retries, idempotency, outbox, parallel steps, time limits, rules and failures, with their defaults.">
 <meta name="twitter:image" content="https://ragnar-lothbrok.github.io/sagabreak/preview.png">
 </head>
 <body>
@@ -75,8 +75,8 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>rules</code></td><td>yes</td><td>What must be true when the saga has ended.</td></tr>
 <tr><td><code>deadLetters</code></td><td>no</td><td><code>leave</code> (the default): dead letters stay in the queue and the saga ends as stuck. <code>replay</code>: they are sent again once the service is healthy.</td></tr>
 <tr><td><code>onOrchestratorCrash</code></td><td>no</td><td>What follows the <code>orchestrator-crash</code> failure. <code>resume</code> (the default): the orchestrator reads its log after the restart and sends the message without an answer again. <code>forget</code>: its progress was only in memory, so the saga ends as stuck and the steps already done are not undone.</td></tr>
-<tr><td><code>other</code></td><td>no</td><td>A second saga on the same data. See <a href="format.html#other">A second saga</a>. In a file with this key, <code>other</code> cannot be a service name.</td></tr>
-<tr><td><code>faults</code></td><td>no</td><td>A list of the failures to try. The default is all nine.</td></tr>
+<tr><td><code>other</code></td><td>no</td><td>Another saga on the same data, or a list of up to three. See <a href="format.html#other">More sagas</a>. When it is a single saga, <code>other</code> cannot be a service name.</td></tr>
+<tr><td><code>faults</code></td><td>no</td><td>A list of the failures to try. The default is all nine below. <code>delay-any</code> is only tried when it is listed here.</td></tr>
 <tr><td><code>limits</code></td><td>no</td><td><code>maxFaults</code> and <code>maxRuns</code> for the search.</td></tr>
 </table></div>
 
@@ -87,6 +87,8 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>service</code></td><td>needed</td><td>The service that does the work.</td></tr>
 <tr><td><code>do</code></td><td>needed</td><td>The change to the service's own fields, such as <code>reserved += 1</code> or <code>status = PAID</code>. Use <code>=</code>, <code>+=</code> and <code>-=</code>. Separate several changes with <code>;</code>.</td></tr>
 <tr><td><code>undo</code></td><td>none</td><td>The compensation, written like <code>do</code>. Leave it out, or write <code>none</code>, when there is no way back.</td></tr>
+<tr><td><code>after</code></td><td>the step above</td><td>The step, or a list of steps, that must be over first. See <a href="format.html#parallel">Steps at the same time</a>.</td></tr>
+<tr><td><code>when</code></td><td>none</td><td>A condition on the fields of any service. When it is false as the step's turn comes, the step is left out.</td></tr>
 <tr><td><code>requires</code></td><td>none</td><td>A condition on the service's own fields, such as <code>ben.balance &gt;= 50</code>, written like a rule. The service checks it when the message arrives. When it is false the step is refused and nothing is committed.</td></tr>
 <tr><td><code>idempotent</code></td><td><code>false</code></td><td>The service remembers a key per step. A repeat changes nothing and gets the first answer again.</td></tr>
 <tr><td><code>undoIdempotent</code></td><td><code>false</code></td><td>The undo does nothing if there is no commit to undo. It also closes the key, so an idempotent step refuses a request that arrives after its undo.</td></tr>
@@ -124,16 +126,31 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>timeLimit</code></td><td>file</td><td>none</td><td>When this many seconds have passed, the orchestrator starts no new step, stops retrying and undoes what is done. Undos have no limit, and neither has a step with <code>onTimeout: wait</code>.</td></tr>
 </table></div>
 <p>In a choreography, <code>timeLimit</code> is a watchdog. When nobody has heard how the saga ended, it asks every service to undo its step, and asks again, three times in all, if an undo is not confirmed. Some of those steps may never have run, so their undo needs <code>undoIdempotent</code>. An event that is already out cannot be called back, so a step that has not run yet may still run.</p>
-<p>A rule that is checked at the end can read <code>saga.seconds</code> and <code>other.seconds</code>, for example <code>saga.seconds &lt;= 120</code>. Reports show seconds only when the file says something about time. Times are counted, not measured, and a delayed message still arrives at one of the two moments listed below.</p>
+<p>A rule that is checked at the end can read <code>saga.seconds</code> and <code>other.seconds</code>, or <code>ben.seconds</code> for a saga with that id, for example <code>saga.seconds &lt;= 120</code>. Reports show seconds only when the file says something about time. Times are counted, not measured, and they do not decide which message goes first: every order is tried, whatever the times say. Steps that run at the same time are counted side by side.</p>
 
-<h2 id="other">A second saga</h2>
+<h2 id="parallel">Steps at the same time</h2>
+<p><img src="diagrams/parallel-steps.svg" width="1060" height="430" alt="Above, the band and the food are ordered at the same time, the band says no, and the food cannot be taken back. Below, the food waits for both answers."></p>
+<p>Without <code>after</code>, each step waits for the one above it. With <code>after</code> you say what a step waits for:</p>
+<pre><code>steps:
+  - { id: book-garden, service: garden, do: booked += 1, undo: booked -= 1 }
+  - { id: hire-tent, service: tents, after: book-garden, when: garden.rain == 1, do: out += 1, undo: out -= 1 }
+  - { id: book-band, service: band, after: book-garden, do: booked += 1, undo: booked -= 1 }
+  - { id: order-food, service: kitchen, after: [hire-tent, book-band], do: meals += 40 }</code></pre>
+<p>Steps that are running at the same time send their messages in every possible order. A step with a list in <code>after</code> waits for all of them, and <code>after: []</code> starts at once. A step can only wait for steps above it.</p>
+<p>When one step is refused, the orchestrator starts nothing new, lets the steps that are already running finish, and then undoes what is done, newest first. In a choreography each event goes to every service that listens for it, and a refusal travels to all neighbours, so an undo can overtake a step that is still on its way.</p>
+<p>A step whose <code>when</code> is false counts as over, so what comes after it goes on. It is not undone later. Two steps with opposite conditions make a choice between two ways on.</p>
+
+<h2 id="other">More sagas</h2>
 <p><img src="diagrams/two-sagas.svg" width="1060" height="430" alt="Two travellers want the last room and the last car. Taking turns, each takes half and both give up."></p>
+<p>Write one saga under <code>other</code>, or a list of up to three:</p>
 <div class="scroll"><table>
 <tr><th>Key</th><th>Default</th><th>Meaning</th></tr>
-<tr><td><code>name</code></td><td>"Other saga"</td><td>For reports.</td></tr>
-<tr><td><code>turns</code></td><td><code>whole</code></td><td><code>whole</code>: it runs from start to finish at every point between two messages of the first saga, and once after it. <code>step</code>: every order of the messages of both sagas is tried.</td></tr>
+<tr><td><code>id</code></td><td>needed in a list</td><td>Used in rules, as in <code>ben.outcome</code>, and in plans. A single saga is always called <code>other</code>.</td></tr>
+<tr><td><code>name</code></td><td>"Other saga", or the id</td><td>For reports.</td></tr>
+<tr><td><code>style</code></td><td><code>orchestration</code></td><td><code>orchestration</code> or <code>choreography</code>, whatever the first saga uses.</td></tr>
+<tr><td><code>turns</code></td><td><code>whole</code></td><td><code>whole</code>: it runs from start to finish at every point between two messages of the sagas above it, and once after them. <code>step</code>: every order of its messages and theirs is tried.</td></tr>
 <tr><td><code>failures</code></td><td><code>false</code></td><td>With <code>true</code>, failures are injected into its messages as well, and its steps may use every step key.</td></tr>
-<tr><td><code>steps</code></td><td>needed</td><td>Its steps. Without <code>failures</code> they take only <code>id</code>, <code>service</code>, <code>do</code>, <code>undo</code> and <code>requires</code>. Step ids must be unique across both sagas.</td></tr>
+<tr><td><code>steps</code></td><td>needed</td><td>Its steps, or <code>same</code> for a copy of the first saga. Without <code>failures</code> they take only <code>id</code>, <code>service</code>, <code>do</code>, <code>undo</code>, <code>requires</code>, <code>after</code> and <code>when</code>. Step ids must be unique in the file.</td></tr>
 </table></div>
 <pre><code>other:
   name: Another traveller
@@ -144,8 +161,12 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
       do: free -= 1
       undo: free += 1
       requires: cars.free &gt;= 1</code></pre>
-<p><code>whole</code> finds dirty reads: the other saga acts on a change that the first saga later takes back. <code>step</code> also finds sagas that block each other. Both <code>step</code> and <code>failures</code> need many more runs, so lower <code>maxFaults</code> if the search stops early.</p>
-<p>Rules can read <code>other.outcome</code>, which has the same values as <code>saga.outcome</code>. The second saga always has its own orchestrator.</p>
+<pre><code>other:
+  - { id: ben, turns: step, steps: same }
+  - { id: chi, turns: step, steps: same }</code></pre>
+<p>With <code>steps: same</code> the copy has the settings and the style of the first saga, its own keys, and step ids that begin with its own id, such as <code>ben-take-fee</code>.</p>
+<p><code>whole</code> finds dirty reads: another saga acts on a change that the first saga later takes back. <code>step</code> also finds sagas that block each other, two at a time or in a circle of three. Both <code>step</code> and <code>failures</code> need many more runs, and so does every saga you add, so lower <code>maxFaults</code> if the search stops early.</p>
+<p>Rules can read <code>other.outcome</code>, or <code>ben.outcome</code> and so on for a list. The values are those of <code>saga.outcome</code>.</p>
 
 <h2 id="failures">Failures</h2>
 <div class="scroll"><table>
@@ -157,6 +178,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <tr><td><code>crash-before-commit</code></td><td>The service crashes before saving.</td></tr>
 <tr><td><code>delay-short</code></td><td>The message arrives just after the next one has been handled.</td></tr>
 <tr><td><code>delay-long</code></td><td>The message arrives after the saga has ended.</td></tr>
+<tr><td><code>delay-any</code></td><td>Only when <code>faults:</code> lists it. The message arrives after 2, 3, 4 and more later messages, up to the end. Each number is a run of its own. In a plan: <code>delay-any.3</code>.</td></tr>
 <tr><td><code>outage</code></td><td>The service is down for this message on every try.</td></tr>
 <tr><td><code>orchestrator-crash</code></td><td>Not in a choreography. The service did the work and its answer arrived, but the orchestrator crashes before it writes the answer to its log. What follows depends on <code>onOrchestratorCrash</code>.</td></tr>
 </table></div>
@@ -164,7 +186,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <h2>Size limits</h2>
 <div class="scroll"><table>
 <tr><th>What</th><th>Allowed</th></tr>
-<tr><td>Steps</td><td>1 to 20, and the same for the other saga</td></tr>
+<tr><td>Steps</td><td>1 to 20, and the same for each other saga</td></tr>
 <tr><td>Services</td><td>1 to 12</td></tr>
 <tr><td>Rules</td><td>1 to 30</td></tr>
 <tr><td>File length</td><td>100,000 characters</td></tr>
@@ -173,7 +195,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 </table></div>
 
 <h2>Samples</h2>
-<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has seven broken sagas (an order, a trip with a flight, a wallet transfer, a transfer while the money is being spent, two travellers taking turns, a course without an orchestrator, and a bank that is slower than the shop waits) and a fixed version of each. All the data in them is invented.</p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has nine broken sagas (an order, a trip with a flight, a wallet transfer, a transfer while the money is being spent, two travellers taking turns, a course without an orchestrator, a bank that is slower than the shop waits, steps at the same time, and three sagas in a circle) and a fixed version of each. All the data in them is invented.</p>
 </main>
 <footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
 </body>

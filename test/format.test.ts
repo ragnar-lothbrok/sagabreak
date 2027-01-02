@@ -59,7 +59,7 @@ test('mistakes are reported in plain words', () => {
   // "other" stays an ordinary service name in a file without a second saga.
   assert.equal(parseSaga(file({ services: '{ other: { n: 0 }, a: { n: 0 } }' })).services[0], 'other');
   const two = parseSaga(file({ rule: 'other.outcome == completed', extra: 'other: { steps: [{ id: x, service: a, do: n += 1, requires: a.n < 9 }] }' }));
-  assert.deepEqual([two.other!.name, two.other!.steps[0]!.requires!.text, two.onOrchestratorCrash], ['Other saga', 'a.n < 9', 'resume']);
+  assert.deepEqual([two.others[0]!.name, two.others[0]!.steps[0]!.requires!.text, two.onOrchestratorCrash], ['Other saga', 'a.n < 9', 'resume']);
 });
 
 test('a rule can be checked at every moment, but then there is no outcome to read', () => {
@@ -70,7 +70,7 @@ test('a rule can be checked at every moment, but then there is no outcome to rea
   assert.throws(() => rule('then: a.n >= 0, check: sometimes'), /check must be one of: end, always/);
   // Retry settings are allowed in the other saga once its messages can fail.
   const other = (f: string) => file({ extra: `other: { ${f}steps: [{ id: x, service: a, do: n += 1, retries: 4 }] }` });
-  assert.equal(parseSaga(other('failures: true, ')).other!.steps[0]!.retries, 4);
+  assert.equal(parseSaga(other('failures: true, ')).others[0]!.steps[0]!.retries, 4);
   assert.throws(() => parseSaga(other('')), /unknown key "retries"/);
 });
 

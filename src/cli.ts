@@ -18,8 +18,10 @@ Options for check
 
 A plan looks like "charge-card:do:1=lost-reply,charge-card:do:2=reject".
 When the file has an "other" saga, "charge-card:do:1=other-starts" runs it just
-before that message, and "=other-step" sends only its next message there. What is
-not placed runs after the first saga is over.
+before that message, and "=other-step" sends only its next message there. With a
+list of sagas, add the id: "=other-step.ben". What is not placed runs after the
+first saga is over. "book-band:do:1=ahead.order-food" lets a step that runs at the
+same time go first. "charge-card:do:1=delay-any.3" arrives 3 messages later.
 Use - as the file to read from standard input.
 
 Exit codes: 0 no rule broke, 1 a rule broke, 2 bad file or options, 3 stopped early (--strict).

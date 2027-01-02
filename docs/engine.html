@@ -59,7 +59,10 @@ for (const rule of result.rules) {
 <tr><td><code>ROOT_KEYS</code>, <code>STEP_KEYS</code></td><td>The keys allowed at the top of a file and in a step.</td></tr>
 <tr><td><code>OTHER_KEYS</code>, <code>OTHER_STEP_KEYS</code></td><td>The keys allowed in the other saga and in its steps.</td></tr>
 <tr><td><code>FAULTS</code></td><td>The nine failure names, in the order they are tried.</td></tr>
-<tr><td><code>OTHER_STARTS</code>, <code>OTHER_STEP</code></td><td>The words used in a plan to place all of the other saga, or its next message. They are not failures.</td></tr>
+<tr><td><code>ANY_DELAY</code></td><td>The failure <code>delay-any</code>, which is only tried when the file lists it. In a plan its <code>who</code> is the number of messages.</td></tr>
+<tr><td><code>AHEAD</code></td><td>The word used in a plan to let a step that runs at the same time go first. <code>who</code> is that step. It is not a failure.</td></tr>
+<tr><td><code>waitsFor(steps)</code></td><td>For each step, the positions of the steps it waits for.</td></tr>
+<tr><td><code>OTHER_STARTS</code>, <code>OTHER_STEP</code></td><td>The words used in a plan to place all of the other saga, or its next message. With a list of sagas, <code>who</code> is the id. They are not failures.</td></tr>
 <tr><td><code>TIME_KEYS</code></td><td>The keys of a step that are written in seconds.</td></tr>
 <tr><td><code>RULE_KEYS</code></td><td>The keys allowed in a rule.</td></tr>
 </table></div>
@@ -68,7 +71,7 @@ for (const rule of result.rules) {
 <div class="scroll"><table>
 <tr><th>Export</th><th>What it does</th></tr>
 <tr><td><code>simulate(saga, plan, withTrace = true)</code></td><td>Runs the saga once with the given failures. A plan entry with <code>OTHER_STARTS</code> places the other saga just before that message, and one with <code>OTHER_STEP</code> places its next message. Whatever is not placed runs after the first saga is over. Returns a <code>Run</code>: <code>outcome</code>, final <code>state</code>, the <code>trace</code> of messages, the <code>deliveries</code> where a failure could be injected, the <code>unused</code> failures, the ids of the <code>broken</code> rules, and for rules that are checked all the time the <code>moments</code> at which they first broke. The same saga and plan always give the same run.</td></tr>
-<tr><td><code>isMarker(entry)</code></td><td>True for a plan entry that places the other saga and is not a failure.</td></tr>
+<tr><td><code>isMarker(entry)</code></td><td>True for a plan entry that only changes the order and is not a failure.</td></tr>
 <tr><td><code>parsePlan(text)</code></td><td>Reads a plan such as <code>charge-card:do:1=lost-reply</code> into a list of failures.</td></tr>
 <tr><td><code>formatPlan(plan)</code></td><td>Writes a list of failures back as text.</td></tr>
 <tr><td><code>addressOf(step, action, attempt)</code></td><td>The name of one message, such as <code>charge-card:do:1</code>.</td></tr>

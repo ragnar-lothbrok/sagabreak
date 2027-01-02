@@ -52,9 +52,10 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 <ul class="cards">
   <li><b>Reads your design</b>Services with their data, steps, compensations, retry limits and rules, in YAML or JSON.</li>
   <li><b>Injects nine kinds of failure</b>Refusals, duplicates, lost answers, service crashes before and after a commit, delays, outages and an orchestrator crash.</li>
-  <li><b>Runs a second saga on the same data</b>In one gap of the first, or taking turns with it. This finds money spent before it was taken back, and sagas that block each other.</li>
+  <li><b>Runs more sagas on the same data</b>Up to three others, each in one gap or taking turns message by message. This finds money spent before it was taken back, and sagas that block each other.</li>
   <li><b>With or without an orchestrator</b>One service in charge, or each service reacting to the event before it.</li>
   <li><b>Checks rules all the way</b>At the end of a run, or after every commit.</li>
+  <li><b>Runs steps at the same time</b>Steps can wait for several others, run side by side in every order, or be left out on a condition.</li>
   <li><b>Counts seconds</b>Slow services, waiting times, pauses between tries and a time limit for the whole saga.</li>
   <li><b>Finds the shortest failure</b>For each rule, the fewest failures that break it.</li>
   <li><b>Plays it back</b>One message at a time on a sequence diagram, with each service's data.</li>
@@ -81,7 +82,7 @@ BROKEN  no-money-made-or-lost: asha.balance + ben.balance == 120
 
 <h2>What it cannot tell you</h2>
 <p class="note">No failure found is not proof. It means that no rule broke in the runs that were counted, on the model you wrote. If a real service behaves differently from the model, the result does not apply to it.</p>
-<p>This version leaves out more than two sagas at once, choreographies that branch and parallel steps. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
+<p>It does not read your code, and it does not model damaged logs or clocks that disagree. The full list is in the <a href="https://github.com/ragnar-lothbrok/sagabreak#limits">README</a>.</p>
 
 <h2>Where the patterns come from</h2>
 <ul>

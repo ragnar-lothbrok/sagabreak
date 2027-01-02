@@ -53,7 +53,7 @@ test('the bad samples fail with the expected shortest sequence', () => {
 });
 
 test('the shortest sequence really is minimal: dropping any failure makes the rule hold', () => {
-  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course', 'slow']) {
+  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course', 'slow', 'party', 'circle']) {
     const saga = sample(name);
     for (const r of explore(saga).rules) if (r.shortest) {
       assert.ok(simulate(saga, r.shortest).broken.includes(r.id));
@@ -65,7 +65,7 @@ test('the shortest sequence really is minimal: dropping any failure makes the ru
   }
 });
 
-for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course', 'slow']) test(`${name}-fixed passes within the same limits, and one failure deeper`, () => {
+for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course', 'slow', 'party', 'circle']) test(`${name}-fixed passes within the same limits, and one failure deeper`, () => {
   const saga = sample(`${name}-fixed`);
   const bad = sample(name);
   assert.deepEqual([saga.maxFaults, saga.maxRuns, saga.faults], [bad.maxFaults, bad.maxRuns, bad.faults]);
@@ -150,7 +150,7 @@ test('coverage says when the run limit stopped the search', () => {
 
 test('suggested fixes stop the sequence, and edits to the text match edits to the model', () => {
   // Not "slow": how long a customer may wait is a choice that no fix can make.
-  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course']) {
+  for (const name of ['order', 'travel', 'wallet', 'spend', 'trip', 'course', 'party', 'circle']) {
     let text = sampleText(name);
     let rounds = 0;
     for (;;) {

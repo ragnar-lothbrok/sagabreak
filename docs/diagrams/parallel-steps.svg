@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 430" width="1060" height="430" font-family="Helvetica, Arial, sans-serif" role="img"><title>Steps that run at the same time</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14171b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1L9 9M9 1L1 9" stroke="#ad2415" stroke-width="2"/></marker></defs>
+<rect width="1060" height="430" fill="#ffffff"/>
+<text x="30" y="34.333333333333336" text-anchor="start" font-size="13" fill="#14171b" font-weight="600">after: book-garden for all three</text>
+<rect x="30" y="90" width="150" height="50" rx="7" fill="#dfe6f7" stroke="#1c469f"/>
+<text x="105" y="119.16666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Book the garden</text>
+<rect x="260" y="55" width="170" height="50" rx="7" fill="#ffe79f" stroke="#744b00"/>
+<text x="345" y="75.91666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Hire a tent</text>
+<text x="345" y="92.41666666666667" text-anchor="middle" font-size="12.5" fill="#14171b">only when it rains</text>
+<rect x="260" y="125" width="170" height="50" rx="7" fill="#f8dcd5" stroke="#ad2415"/>
+<text x="345" y="145.91666666666666" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Book the band</text>
+<text x="345" y="162.41666666666666" text-anchor="middle" font-size="12.5" fill="#14171b">may say no</text>
+<polyline points="180,115 220,115 220,80 260,80" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="180,115 220,115 220,150 260,150" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="510" y="55" width="170" height="50" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="595" y="75.91666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Order the food</text>
+<text x="595" y="92.41666666666667" text-anchor="middle" font-size="12.5" fill="#14171b">cannot be taken back</text>
+<polyline points="105,90 105,42 595,42 595,55" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="730" y="104" text-anchor="start" font-size="12" fill="#ad2415" font-weight="600">The band says no: food, but no party.</text>
+<text x="730" y="128" text-anchor="start" font-size="12" fill="#474e53">The garden and the tent are undone,</text>
+<text x="730" y="152" text-anchor="start" font-size="12" fill="#474e53">the food is not.</text>
+<text x="30" y="239.33333333333334" text-anchor="start" font-size="13" fill="#14171b" font-weight="600">after: [hire-tent, book-band] for the food</text>
+<rect x="30" y="295" width="150" height="50" rx="7" fill="#dfe6f7" stroke="#1c469f"/>
+<text x="105" y="324.1666666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Book the garden</text>
+<rect x="260" y="260" width="170" height="50" rx="7" fill="#ffe79f" stroke="#744b00"/>
+<text x="345" y="280.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Hire a tent</text>
+<text x="345" y="297.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">only when it rains</text>
+<rect x="260" y="330" width="170" height="50" rx="7" fill="#f8dcd5" stroke="#ad2415"/>
+<text x="345" y="350.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Book the band</text>
+<text x="345" y="367.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">may say no</text>
+<polyline points="180,320 220,320 220,285 260,285" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="180,320 220,320 220,355 260,355" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<rect x="510" y="295" width="170" height="50" rx="7" fill="#d9ebdf" stroke="#175c3e"/>
+<text x="595" y="315.9166666666667" text-anchor="middle" font-size="12.5" fill="#14171b" font-weight="600">Order the food</text>
+<text x="595" y="332.4166666666667" text-anchor="middle" font-size="12.5" fill="#14171b">cannot be taken back</text>
+<polyline points="430,285 470,285 470,320 510,320" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<polyline points="430,355 470,355 470,320 510,320" fill="none" stroke="#14171b" stroke-width="1.4" marker-end="url(#arrow)"/>
+<text x="730" y="309" text-anchor="start" font-size="12" fill="#175c3e" font-weight="600">No food without a yes from both.</text>
+<text x="730" y="333" text-anchor="start" font-size="12" fill="#474e53">The saga takes a little longer.</text>
+</svg>

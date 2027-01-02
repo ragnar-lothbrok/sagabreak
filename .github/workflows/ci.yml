@@ -15,7 +15,7 @@ jobs:
       - run: npm test
       - name: The fixed samples pass and the broken ones fail
         run: |
-          for s in order travel wallet spend trip course slow; do
+          for s in order travel wallet spend trip course slow party circle; do
             node dist/cli.js check samples/$s-fixed.yaml --strict
             code=0; node dist/cli.js check samples/$s.yaml || code=$?
             test "$code" = 1

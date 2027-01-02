@@ -20,7 +20,7 @@ export const half = (failures: number | null) => svg('svg', { viewBox: '-1 -1 62
   svg('rect', { class: 'face', width: 60, height: 60, rx: 5 }),
   failures === null ? svg('path', { class: 'tick', d: 'M15 31l11 11l20 -24' }) : pips(failures));
 
-export interface TileState { done: number; undone: number; look: 'waiting' | 'tried' | 'done' | 'back' | 'under'; word: string; failure: string }
+export interface TileState { done: number; undone: number; look: 'waiting' | 'skipped' | 'tried' | 'done' | 'back' | 'under'; word: string; failure: string }
 
 /** What one step has been through, up to and including event `now`. */
 export function tileState(run: Run, step: string, now: number, style: Saga['style'] = 'orchestration'): TileState {
@@ -28,9 +28,9 @@ export function tileState(run: Run, step: string, now: number, style: Saga['styl
   const done = past.filter((e) => e.commit === 'do').length, undone = past.filter((e) => e.commit === 'undo').length;
   const names = past.flatMap((e) => (e.fault ? [(style === 'choreography' && EVENT_NAMES[e.fault]) || FAULT_NAMES[e.fault]] : []));
   const left = done - undone;
-  const look = left > 0 ? 'done' : left < 0 ? 'under' : undone ? 'back' : past.length ? 'tried' : 'waiting';
+  const look = left > 0 ? 'done' : left < 0 ? 'under' : undone ? 'back' : past.some((e) => e.skipped) ? 'skipped' : past.length ? 'tried' : 'waiting';
   const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-  const word = look === 'waiting' ? 'not started' : look === 'tried' ? 'nothing saved'
+  const word = look === 'waiting' ? 'not started' : look === 'skipped' ? 'skipped' : look === 'tried' ? 'nothing saved'
     : done === 1 && !undone ? 'done' : done === 1 && undone === 1 ? 'undone'
     : !undone ? `done ${times(done)}` : !done ? `undone ${times(undone)}, never done` : `done ${times(done)}, undone ${times(undone)}`;
   return { done, undone, look, word, failure: [...new Set(names)].join(', ') };
@@ -41,7 +41,7 @@ const OUTCOMES = { completed: 'completed', rolled_back: 'rolled back', stuck: 's
 /** Draws the run of tiles and returns a function that shows them as they are at event `now`. */
 export function drawTiles(host: HTMLElement, saga: Saga, run: Run, pick: (i: number) => void): (now: number) => void {
   let at = 0;
-  const lane = (name: string, steps: Step[], main: boolean) => {
+  const lane = (name: string, steps: Step[], style: Saga['style'], main = false) => {
     const how = document.createElement('b'), head = document.createElement('h3'), list = document.createElement('ol'), box = document.createElement('div');
     head.append(`${name}: `, how);
     list.className = 'tiles';
@@ -62,9 +62,9 @@ export function drawTiles(host: HTMLElement, saga: Saga, run: Run, pick: (i: num
       // The same drawing is kept, so that the tile moves when its state changes.
       const faces = svg('g', {});
       spot.append(svg('svg', { viewBox: '0 0 60 120', 'aria-hidden': 'true' }, svg('rect', { class: 'face', width: 60, height: 120, rx: 6 }), svg('path', { class: 'bar', d: 'M8 60h44' }), svg('circle', { class: 'pin', cx: 30, cy: 60, r: 3.5 }), faces));
-      b.append(spot, Object.assign(document.createElement('strong'), { textContent: s.id }), Object.assign(document.createElement('small'), { textContent: s.service }), word, failure);
+      b.append(spot, Object.assign(document.createElement('strong'), { textContent: s.id }), Object.assign(document.createElement('small'), { textContent: steps.some((x) => x.after) && s.after ? `${s.service}, ${s.after.length ? `after ${s.after.join(' and ')}` : 'at the start'}` : s.service }), word, failure);
       return (now: number) => {
-        const t = tileState(run, s.id, now, saga.style), here = run.trace[now]!.step === s.id;
+        const t = tileState(run, s.id, now, style), here = run.trace[now]!.step === s.id;
         b.className = [t.look, t.failure && 'hit', t.done - t.undone > 1 && 'twice', here && 'here'].filter(Boolean).join(' ');
         word.textContent = t.word;
         failure.textContent = t.failure;
@@ -80,6 +80,6 @@ export function drawTiles(host: HTMLElement, saga: Saga, run: Run, pick: (i: num
     };
   };
   host.replaceChildren();
-  const lanes = [lane(saga.name, saga.steps, true), ...(saga.other ? [lane(saga.other.name, saga.other.steps, false)] : [])];
+  const lanes = [lane(saga.name, saga.steps, saga.style, true), ...saga.others.map((o) => lane(o.name, o.steps, o.style))];
   return (now) => { at = now; lanes.forEach((l) => l(now)); };
 }

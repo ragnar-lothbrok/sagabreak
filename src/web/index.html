@@ -88,7 +88,9 @@
   <section class="model" aria-labelledby="h-model">
     <div class="row">
       <h2 id="h-model">Your saga</h2>
-      <button id="save" title="Download the saga in the box as a YAML file">Save as file</button>
+      <span class="pair"><button id="open" title="Read a saga from a YAML or JSON file on this computer">Open a file</button>
+      <input id="file" type="file" accept=".yaml,.yml,.json,text/yaml,application/json" aria-label="Saga file" hidden>
+      <button id="save" title="Download the saga in the box as a YAML file">Save as file</button></span>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
     <textarea id="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Saga in YAML or JSON"></textarea>
@@ -108,7 +110,9 @@
         <dt>requires</dt><dd>A condition on the service's own data, such as <code>ben.balance &gt;= 50</code>. The service refuses the step when it is false.</dd>
         <dt>deadLetters</dt><dd>leave, or replay once the service is healthy.</dd>
         <dt>onOrchestratorCrash</dt><dd>resume (the default): the orchestrator reads its log after a crash and sends the open message again. forget: it kept progress in memory, so the saga is left half done.</dd>
-        <dt>other</dt><dd>A second saga on the same data, with its own name and steps. With <code>turns: whole</code> it runs in one gap of the first. With <code>turns: step</code> they take turns in every order. With <code>failures: true</code> its messages fail too.</dd>
+        <dt>after</dt><dd>The steps that must be over first. Steps with the same <code>after</code> run at the same time, in every order.</dd>
+        <dt>when</dt><dd>A condition on any data. The step is left out when it is false as its turn comes.</dd>
+        <dt>other</dt><dd>Another saga on the same data, with its own name and steps, or a list of up to three with an <code>id</code> each. <code>steps: same</code> makes a copy of the first saga. With <code>turns: whole</code> it runs in one gap of another saga. With <code>turns: step</code> they take turns in every order. With <code>failures: true</code> its messages fail too.</dd>
         <dt>style</dt><dd>orchestration (the default), or choreography: no orchestrator, each service reacts to the event before it.</dd>
         <dt>check: always</dt><dd>On a rule: test it after every commit, not only at the end.</dd>
       </dl>
@@ -147,7 +151,7 @@
   </section>
 </article>
 <footer>
-  <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga, and a second one if you add it. More than two sagas at once, branches and parallel steps are not covered. Nothing you type leaves your browser, though a copied link contains your saga.</p>
+  <p><strong>What this does and does not tell you.</strong> It checks the model you wrote, not your code. No failure found is not proof: only the runs counted above were tried. It models one saga and up to three others that you add. Nothing you type leaves your browser, though a copied link contains your saga.</p>
   <p>Pattern sources: <a href="https://doi.org/10.1145/38713.38742">Garcia-Molina and Salem, Sagas (1987)</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/saga">Azure: Saga</a>, <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction">Azure: Compensating Transaction</a>, <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">Idempotent Consumer</a>, <a href="https://microservices.io/patterns/data/transactional-outbox.html">Transactional Outbox</a>.</p>
 </footer>
 <script type="module" src="main.js"></script>

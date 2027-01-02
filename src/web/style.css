@@ -61,6 +61,7 @@ main[aria-busy=true] .play, main[aria-busy=true] #rules { opacity: .45; }
 .verdict.bad { color: var(--bad); } .verdict.good { color: var(--good); }
 .plan { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { background: var(--bad-bg); color: var(--bad); border-radius: var(--radius); padding: 2px 4px 2px 10px; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.chip.calm { background: var(--table); color: var(--ink); }
 .chip button { border: 0; background: none; color: inherit; padding: 0 8px; min-height: 32px; }
 .chip button:hover { box-shadow: none !important; background: var(--panel); }
 .lane { margin-top: var(--s3); }
@@ -84,7 +85,8 @@ main[aria-busy=true] .play, main[aria-busy=true] #rules { opacity: .45; }
 .face { fill: var(--tile); stroke: var(--tile); stroke-width: 2; }
 .pips circle { fill: var(--pip); } .pips text { fill: var(--pip); font: 700 26px var(--sans); text-anchor: middle; }
 .bar { stroke: var(--pip); stroke-width: 2; } .pin { fill: var(--pin); }
-.waiting .face, .tried .face, .held .face { fill: none; stroke: var(--edge); stroke-width: 2; }
+.skipped .face { stroke-dasharray: 6 6; } .skipped .bar, .skipped .pin { opacity: 0; }
+.waiting .face, .skipped .face, .tried .face, .held .face { fill: none; stroke: var(--edge); stroke-width: 2; }
 .waiting .bar, .tried .bar { stroke: var(--edge); }
 .back .face { fill: var(--back); stroke: var(--back); }
 .hit .face { stroke: var(--bad); stroke-width: 6; paint-order: stroke; } .hit .bar { stroke: var(--bad); stroke-width: 6; }

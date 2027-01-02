@@ -1,5 +1,5 @@
 import { faultCount, isMarker, simulate } from './simulate.ts';
-import { OTHER_STARTS, OTHER_STEP, type OtherSaga, type PlannedFault, type Saga } from './types.ts';
+import { ANY_DELAY, type OtherSaga, type PlannedFault, type Saga } from './types.ts';
 
 export interface RuleResult {
   id: string;
@@ -20,10 +20,14 @@ export interface Exploration {
   complete: boolean;
   /** The largest number of failures for which every combination was run. */
   fullyExplored: number;
-  /** True when the saga has a second saga. */
+  /** True when the file has another saga. */
   withOther: boolean;
-  /** How the second saga was placed, and whether its messages could fail. Null without one. */
+  /** The first of the other sagas. Kept for readers of the JSON output from before there could be several. */
   otherMode: Pick<OtherSaga, 'turns' | 'failures'> | null;
+  /** The other sagas, how they were placed, and whether their messages could fail. */
+  others: Pick<OtherSaga, 'id' | 'turns' | 'failures'>[];
+  /** True when some steps can run at the same time, in which case every order of their messages was tried. */
+  parallel: boolean;
 }
 
 export interface Limits { maxFaults?: number; maxRuns?: number }
@@ -33,11 +37,12 @@ export interface Limits { maxFaults?: number; maxRuns?: number }
  * A failure is only added after the last one in the run, so each combination is
  * tried once. That is safe because a failure cannot change what came before it.
  *
- * With a second saga, a plan also has markers that say where it runs. A marker
- * goes just before a message of the first saga, never before the last entry of
- * the plan, and later failures are only added from there on, including in the
- * messages that the marker let the other saga send. What the markers leave over
- * runs after the first saga. So each schedule with each set of failures is tried once.
+ * With more sagas, or with steps that run at the same time, a plan also has
+ * markers that say who goes first. The first saga that is not over, and in it the
+ * first step that is running, goes next unless a marker lets another one go
+ * before it. A marker is never put before the last entry of the plan, and later
+ * failures are only added from there on, including in the messages that the marker
+ * let through. So each order with each set of failures is tried once.
  */
 export function explore(saga: Saga, limits: Limits = {}): Exploration {
   const maxFaults = limits.maxFaults ?? saga.maxFaults;
@@ -54,9 +59,15 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
     runsByFaults.push(0);
     for (const plan of level) {
       if (runs >= maxRuns) { complete = false; break; }
+      const run = simulate(saga, plan, false);
+      const end = plan[plan.length - 1];
+      if (end?.fault === ANY_DELAY) {
+        // Longer than there are messages is the same as until the end, which delay-long covers.
+        if (run.unused.length) continue;
+        level.push([...plan.slice(0, -1), { ...end, who: String(Number(end.who) + 1) }]);
+      }
       runs++;
       runsByFaults[n]!++;
-      const run = simulate(saga, plan, false);
       saga.rules.forEach((rule, k) => {
         if (!run.broken.includes(rule.id)) return;
         const b = best[k]!;
@@ -66,15 +77,13 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
       const last = plan[plan.length - 1];
       // After a marker, carry on from the first message it let the other saga send.
       const start = !last ? 0 : isMarker(last) ? run.starts[run.starts.length - 1]! : run.deliveries.findIndex((d) => d.address === `${last.step}:${last.action}:${last.attempt}`) + 1;
-      if (run.otherLeft) {
+      for (let i = start; i < run.deliveries.length; i++) {
         // Same number of failures, so these belong to the level being worked through.
-        for (let i = start; i < run.deliveries.length; i++) {
-          if (!run.deliveries[i]!.main) continue;
-          // No point queueing more than could ever be run.
-          if (level.length > maxRuns) break;
-          const [step, action, attempt] = run.deliveries[i]!.address.split(':') as [string, 'do' | 'undo', string];
-          level.push([...plan, { step, action, attempt: Number(attempt), fault: saga.other!.turns === 'step' ? OTHER_STEP : OTHER_STARTS }]);
-        }
+        // No point queueing more than could ever be run.
+        if (level.length > maxRuns) break;
+        const { address, guests } = run.deliveries[i]!;
+        const [step, action, attempt] = address.split(':') as [string, 'do' | 'undo', string];
+        for (const g of guests) level.push([...plan, { step, action, attempt: Number(attempt), ...g }]);
       }
       if (n >= maxFaults) continue;
       for (let i = start; i < run.deliveries.length; i++) {
@@ -83,7 +92,7 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
         const [step, action, attempt] = d.address.split(':') as [string, 'do' | 'undo', string];
         for (const fault of d.faults) {
           if (runs + next.length > maxRuns + level.length) break;
-          next.push([...plan, { step, action, attempt: Number(attempt), fault }]);
+          next.push([...plan, { step, action, attempt: Number(attempt), fault, ...(fault === ANY_DELAY ? { who: '2' } : {}) }]);
         }
       }
     }
@@ -97,7 +106,9 @@ export function explore(saga: Saga, limits: Limits = {}): Exploration {
     runs, runsByFaults, maxFaults, maxRuns, complete,
     // Fewer failures than the limit may already be all that fit in the saga.
     fullyExplored: complete ? maxFaults : fullyExplored,
-    withOther: !!saga.other,
-    otherMode: saga.other && { turns: saga.other.turns, failures: saga.other.failures },
+    withOther: saga.others.length > 0,
+    otherMode: saga.others[0] ? { turns: saga.others[0].turns, failures: saga.others[0].failures } : null,
+    others: saga.others.map(({ id, turns, failures }) => ({ id, turns, failures })),
+    parallel: [saga, ...saga.others].some((x) => x.steps.some((t) => t.after)),
   };
 }

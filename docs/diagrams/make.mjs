@@ -136,6 +136,28 @@ const all = {
     d.text(790, 310, 'dashed: refused or undone', { anchor: 'middle', fill: '#474e53' });
     ['What usually goes wrong', 'An event is lost: nobody carries on, nobody notices.', 'A duplicate spreads to every later service.', 'The undo has to travel back the same way.'].forEach((t, i) => d.text(565, 350 + i * 30, t, { bold: !i, fill: i ? '#14171b' : '#ad2415' }));
   }),
+  'parallel-steps': diagram('Steps that run at the same time', 1060, 430, (d) => {
+    const plan = (y, label, late, note, bad) => {
+      const k = `y${y}`;
+      d.text(30, y, label, { bold: true, size: 13 });
+      d.box(`${k}a`, 30, y + 60, 150, 50, 'blue', 'Book the garden');
+      d.box(`${k}b`, 260, y + 25, 170, 50, 'yellow', 'Hire a tent', 'only when it rains');
+      d.box(`${k}c`, 260, y + 95, 170, 50, 'red', 'Book the band', 'may say no');
+      d.link(`${k}a.r`, `${k}b.l`, '', { via: [[220, y + 85], [220, y + 50]] });
+      d.link(`${k}a.r`, `${k}c.l`, '', { via: [[220, y + 85], [220, y + 120]] });
+      if (late) {
+        d.box(`${k}d`, 510, y + 60, 170, 50, 'green', 'Order the food', 'cannot be taken back');
+        d.link(`${k}b.r`, `${k}d.l`, '', { via: [[470, y + 50], [470, y + 85]] });
+        d.link(`${k}c.r`, `${k}d.l`, '', { via: [[470, y + 120], [470, y + 85]] });
+      } else {
+        d.box(`${k}d`, 510, y + 25, 170, 50, 'green', 'Order the food', 'cannot be taken back');
+        d.link(`${k}a.t`, `${k}d.t`, '', { via: [[105, y + 12], [595, y + 12]] });
+      }
+      note.forEach((t, i) => d.text(730, y + 70 + i * 24, t, { bold: !i, fill: i ? '#474e53' : bad ? '#ad2415' : '#175c3e' }));
+    };
+    plan(30, 'after: book-garden for all three', false, ['The band says no: food, but no party.', 'The garden and the tent are undone,', 'the food is not.'], true);
+    plan(235, 'after: [hire-tent, book-band] for the food', true, ['No food without a yes from both.', 'The saga takes a little longer.'], false);
+  }),
   'two-sagas': diagram('Two sagas on the same data', 1060, 430, (d) => {
     const row = (y, label, list, note, bad) => {
       d.text(30, y - 42, label, { bold: true, size: 13 });

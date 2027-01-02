@@ -97,7 +97,7 @@ export function compile(text: string, initial: State, outcomes: string[] = ['sag
       if (t.text === 'true' || t.text === 'false') { const v = t.text === 'true'; return { type: 'boolean', eval: () => v }; }
       if (!t.text.includes('.')) return { type: 'string', eval: () => t.text, word: t.text };
       reads.add(t.text);
-      if (t.text === 'other.outcome' && !outcomes.includes(t.text)) return fail('other.outcome can only be used in rules that are checked at the end, and only when the file has an "other" saga');
+      if (t.text === 'other.outcome' && !outcomes.includes(t.text) && !initial.has(t.text)) return fail('other.outcome can only be used in rules that are checked at the end, and only when the file has an "other" saga');
       if (t.text === 'saga.outcome' && !outcomes.includes(t.text)) return fail('saga.outcome can only be used in rules that are checked at the end');
       if (outcomes.includes(t.text)) return { type: 'string', eval: (s) => s.get(t.text)!, key: t.text };
       if (seconds.includes(t.text)) return { type: 'number', eval: (s) => s.get(t.text)!, key: t.text };

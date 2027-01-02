@@ -64,7 +64,7 @@ node dist/cli.js help</code></pre>
 <tr><td><code>--json</code></td><td>Print the final state and every message as JSON.</td></tr>
 </table></div>
 <p>Each failure in a plan is written <code>step:action:try=failure</code>. The action is <code>do</code> or <code>undo</code>. The try starts at 1. So <code>charge-card:do:2=reject</code> means "the second try of charge-card is refused". The failure names are in the <a href="format.html#failures">file format</a>.</p>
-<p>When the file has an <a href="format.html#other">other saga</a>, one entry may say where it starts: <code>charge-asha:do:1=other-starts</code> runs it just before that message. <code>my-car:do:1=other-step</code> sends only its next message there, and may be repeated. These entries are not failures and may share a message with one. Whatever is not placed runs after the first saga is over.</p>
+<p>When the file has an <a href="format.html#other">other saga</a>, one entry may say where it starts: <code>charge-asha:do:1=other-starts</code> runs it just before that message. <code>my-car:do:1=other-step</code> sends only its next message there, and may be repeated. When the file has a list of sagas, add the id, as in <code>other-step.ben</code>. <code>book-band:do:1=ahead.order-food</code> lets a step that runs at the same time send its message first, and <code>ahead.order-food/undo</code> does the same for an undo in a choreography. These entries are not failures and may share a message with one. Whatever is not placed runs after the first saga is over.</p>
 
 <h2>Reading from standard input</h2>
 <p>Use <code>-</code> as the file, with either command:</p>
@@ -102,8 +102,10 @@ jobs:
 <tr><td><code>maxFaults</code>, <code>maxRuns</code></td><td>The limits used.</td></tr>
 <tr><td><code>complete</code></td><td>True when every combination up to <code>maxFaults</code> was run.</td></tr>
 <tr><td><code>fullyExplored</code></td><td>The largest number of failures for which every combination was run.</td></tr>
-<tr><td><code>withOther</code></td><td>True when the file has an other saga.</td></tr>
-<tr><td><code>otherMode</code></td><td>How it was placed: <code>turns</code> and <code>failures</code> from the file. Null without one.</td></tr>
+<tr><td><code>withOther</code></td><td>True when the file has another saga.</td></tr>
+<tr><td><code>others</code></td><td>The other sagas as a list, each with <code>id</code>, <code>turns</code> and <code>failures</code>.</td></tr>
+<tr><td><code>parallel</code></td><td>True when steps use <code>after</code>, so that every order of their messages was tried.</td></tr>
+<tr><td><code>otherMode</code></td><td>How the first of them was placed: <code>turns</code> and <code>failures</code> from the file. Null without one.</td></tr>
 <tr><td><code>rules</code></td><td>One entry per rule: <code>id</code>, <code>text</code>, <code>broken</code> (the number of runs that broke it), <code>shortest</code> (a plan, or null), and with <code>--fixes</code> a <code>fixes</code> list.</td></tr>
 </table></div>
 <p>Each fix has <code>pattern</code>, <code>title</code>, <code>why</code>, <code>edits</code>, <code>clears</code> (true when the rule then held) and <code>rulesStillBroken</code>.</p>

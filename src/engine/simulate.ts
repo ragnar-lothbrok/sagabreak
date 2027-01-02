@@ -1,4 +1,4 @@
-import { FAULTS, OTHER_STARTS, OTHER_STEP, SagaError, type Effect, type Fault, type Outcome, type PlannedFault, type Saga, type State, type Step, type Value } from './types.ts';
+import { AHEAD, ANY_DELAY, FAULTS, OTHER_STARTS, OTHER_STEP, SagaError, type Effect, type Fault, type Outcome, type PlannedFault, type Saga, type State, type Step, type Value } from './types.ts';
 
 export type Action = 'do' | 'undo';
 export type Tone = 'plain' | 'good' | 'bad' | 'warn';
@@ -8,8 +8,8 @@ export const OTHER_SAGA = 'other saga';
 /** In a choreography: whoever asked for the saga and waits to hear how it ended. */
 export const CALLER = 'caller';
 
-/** True for an entry that places the other saga, which is not a failure. */
-export const isMarker = (p: PlannedFault) => p.fault === OTHER_STARTS || p.fault === OTHER_STEP;
+/** True for an entry that only changes the order: it places another saga or a parallel step. Not a failure. */
+export const isMarker = (p: PlannedFault) => p.fault === OTHER_STARTS || p.fault === OTHER_STEP || p.fault === AHEAD;
 /** How many entries of a plan are failures. */
 export const faultCount = (plan: PlannedFault[]) => plan.filter((p) => !isMarker(p)).length;
 
@@ -26,17 +26,21 @@ export interface TraceEvent {
   step?: string;
   /** Set when the service saved a change for this step: the change itself, or its undo. */
   commit?: 'do' | 'undo';
+  /** Set when the condition of the step was false, so the step was left out. */
+  skipped?: boolean;
   changed: string[];
   /** Seconds since the saga began. Only when the file says something about time. */
   seconds?: number;
   state: Record<string, Value>;
 }
+/** Something else that could go first: a message of another saga, or of a step that runs at the same time. */
+export type Guest = Pick<PlannedFault, 'fault' | 'who'>;
 /** A point where a failure could be injected. */
 export interface Delivery {
   address: string;
   faults: Fault[];
-  /** False for a message of the other saga. */
-  main: boolean;
+  /** What could have been sent just before this message instead. */
+  guests: Guest[];
 }
 /** The first moment an "always" rule was broken. */
 export interface Moment { event: number; state: State }
@@ -46,44 +50,51 @@ export interface Run {
   deliveries: Delivery[];
   /** How many messages were handled or lost, used to pick the shortest sequence. */
   size: number;
-  /** Planned failures that never happened, as addresses. A marker for the other saga is listed in full, as "address=other-starts". */
+  /** Planned failures that never happened, as addresses. Entries that only change the order are listed in full, as "address=other-starts". */
   unused: string[];
   trace: TraceEvent[];
   /** The ids of the rules this run broke. */
   broken: string[];
   /** For each broken "always" rule, when it first broke. */
   moments: Map<string, Moment>;
-  /** For each marker that was used, the index in deliveries where the other saga's messages begin. */
+  /** For each marker that was used, the index in deliveries where the messages it let through begin. */
   starts: number[];
-  /** True when the other saga still had messages to send after the first saga was over. */
-  otherLeft: boolean;
 }
 
 export const addressOf = (step: string, action: Action, attempt: number) => `${step}:${action}:${attempt}`;
 
+const word = (p: Pick<PlannedFault, 'fault' | 'who'>) => `${p.fault}${p.who ? `.${p.who}` : ''}`;
 export function formatPlan(plan: PlannedFault[]): string {
-  return plan.map((p) => `${addressOf(p.step, p.action, p.attempt)}=${p.fault}`).join(',');
+  return plan.map((p) => `${addressOf(p.step, p.action, p.attempt)}=${word(p)}`).join(',');
 }
 export function parsePlan(text: string): PlannedFault[] {
   if (!text.trim()) return [];
   const plan = text.split(',').map((part) => {
-    const m = /^([A-Za-z][\w-]*):(do|undo):(\d{1,3})=([a-z-]+)$/.exec(part.trim());
-    if (!m || !(FAULTS.includes(m[4] as Fault) || m[4] === OTHER_STARTS || m[4] === OTHER_STEP)) throw new SagaError(`Cannot read "${part.trim()}". Write failures like "charge:do:1=lost-reply".`);
-    return { step: m[1]!, action: m[2] as Action, attempt: Number(m[3]), fault: m[4] as PlannedFault['fault'] };
+    const m = /^([A-Za-z][\w-]*):(do|undo):(\d{1,3})=([a-z-]+)(?:\.([\w-]+(?:\/undo)?))?$/.exec(part.trim());
+    const fault = m?.[4] as PlannedFault['fault'], who = m?.[5];
+    const known = fault === AHEAD ? !!who : fault === ANY_DELAY ? /^[1-9]\d{0,2}$/.test(who ?? '') : fault === OTHER_STARTS || fault === OTHER_STEP || ((FAULTS as readonly string[]).includes(fault) && !who);
+    if (!m || !known) throw new SagaError(`Cannot read "${part.trim()}". Write failures like "charge:do:1=lost-reply".`);
+    return { step: m[1]!, action: m[2] as Action, attempt: Number(m[3]), fault, ...(who ? { who } : {}) };
   });
   const real = plan.filter((p) => !isMarker(p));
   if (new Set(real.map((p) => addressOf(p.step, p.action, p.attempt))).size !== real.length) throw new SagaError('The same message has two failures. Each message can have one.');
-  if (plan.filter((p) => p.fault === OTHER_STARTS).length > 1) throw new SagaError(`"${OTHER_STARTS}" may appear once. The other saga runs one time.`);
+  const starts = plan.filter((p) => p.fault === OTHER_STARTS).map((p) => p.who);
+  if (new Set(starts).size !== starts.length) throw new SagaError(`"${OTHER_STARTS}" may appear once for each saga. It runs one time.`);
   return plan;
 }
 
 const show = (e: Effect[]) => e.map((x) => `${x.key.split('.')[1]} ${x.op} ${x.value}`).join(', ');
 
 type Answer = 'ok' | 'no';
-/** A saga in progress. It pauses just before each message it sends and says which one. */
-type Machine = Generator<string, Outcome, void>;
-/** One orchestrated saga: the first one, or the other one. */
-interface Lead { me: string; the: string; steps: Step[]; faults: Fault[]; clock: number }
+/** The next message of a saga, and the parallel steps that could go before it. */
+interface Turn { address: string; ahead: string[] }
+/** A saga in progress. It pauses before each message and then sends exactly one. */
+type Machine = Generator<Turn, Outcome, void>;
+/** One saga of the run: the first one, or another one. */
+interface Lead { me: string; the: string; title: string; style: Saga['style']; steps: Step[]; faults: Fault[]; clock: number }
+
+/** For each step, the steps it waits for. Without "after" that is the one before it. */
+export const waitsFor = (steps: Step[]): number[][] => steps.map((s, i) => (s.after ? s.after.map((id) => steps.findIndex((x) => x.id === id)) : i ? [i - 1] : []));
 
 const name = (s: Step, a: Action) => (a === 'do' ? s.id : `undo ${s.id}`);
 
@@ -92,12 +103,12 @@ const name = (s: Step, a: Action) => (a === 'do' ? s.id : `undo ${s.id}`);
  * randomness, so the same saga and plan always give the same run.
  */
 export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Run {
-  const faults = new Map<string, Fault>();
+  const faults = new Map<string, PlannedFault>();
   const markers = new Map<string, PlannedFault[]>();
   for (const p of plan) {
     const a = addressOf(p.step, p.action, p.attempt);
     if (isMarker(p)) markers.set(a, [...(markers.get(a) ?? []), p]);
-    else faults.set(a, p.fault as Fault);
+    else faults.set(a, p);
   }
   const state: State = new Map(saga.initial);
   /** What each service remembers about a step, if it keeps keys. */
@@ -110,10 +121,10 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
   const starts: number[] = [];
   const moments = new Map<string, Moment>();
   const always = saga.rules.filter((r) => r.always);
-  let late: { step: Step; action: Action; wait: number; lead: Lead }[] = [];
+  let late: { step: Step; action: Action; wait: number; lead: Lead; address?: string }[] = [];
   let size = 0;
-  /** Set by a choreography, which has no orchestrator to keep the time. */
-  let firstSeconds: number | null = null;
+  /** What could go before the message that is sent next. */
+  let guests: Guest[] = [];
   /** The moment of the event being told, in seconds since its own saga began. */
   let now = 0;
 
@@ -175,13 +186,22 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
 
   const canReject = (s: Step, action: Action) => action === 'do' && s.canFail && !(s.idempotent && seen.has(s.id));
   /** Notes a point where a failure can happen, and returns the one planned for it. */
-  function injected(address: string, possible: Fault[], main: boolean): Fault | undefined {
-    deliveries.push({ address, faults: possible, main });
-    const wanted = faults.get(address);
-    if (!wanted || !possible.includes(wanted)) return undefined;
+  function injected(address: string, possible: Fault[]): { fault?: Fault; wait: number } {
+    deliveries.push({ address, faults: possible, guests });
+    guests = [];
+    const p = faults.get(address), wanted = p?.fault as Fault | undefined;
+    if (!wanted || !possible.includes(wanted)) return { wait: 0 };
     used.add(address);
-    return wanted;
+    return { fault: wanted, wait: wanted === 'delay-short' ? 1 : wanted === ANY_DELAY ? Number(p!.who) : Infinity };
   }
+  /** The marker at this address that lets a parallel step go first, if that is what comes next. */
+  function goesAhead(address: string): string | null {
+    const list = markers.get(address);
+    if (list?.[0]?.fault !== AHEAD) return null;
+    return list.shift()!.who!;
+  }
+  const notUsed = (address: string, p: Pick<PlannedFault, 'fault' | 'who'>) => { unusedMarkers.push(`${address}=${word(p)}`); };
+  const held = (wait: number) => (wait === 1 ? 'It will arrive just after the next message is handled.' : wait === Infinity ? null : `It will arrive after ${wait} more messages.`);
 
   // ---- A saga with an orchestrator ----
 
@@ -192,26 +212,36 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
   }
 
   /** Sends one message. Null when the orchestrator crashed and forgot where it was. */
-  function send(lead: Lead, s: Step, action: Action, attempt: number): Answer | 'timeout' | null {
+  function send(lead: Lead, clock: { t: number }, s: Step, action: Action, attempt: number, replayed = false): Answer | 'timeout' | null {
     const { me, the } = lead;
     const address = addressOf(s.id, action, attempt);
+    if (replayed) down.delete(`${s.id}:${action}`);
     const isDown = down.has(`${s.id}:${action}`);
-    const fault = injected(address, isDown ? [] : lead.faults.filter((f) => (f === 'reject' ? canReject(s, action) : f === 'outage' ? attempt === 1 : true)), me === ORCHESTRATOR);
+    const { fault, wait } = injected(address, isDown ? [] : lead.faults.filter((f) => (f === 'reject' ? canReject(s, action) : f === 'outage' ? attempt === 1 : true)));
     const waiting = late;
     late = [];
     const to = s.service;
-    const what = attempt === 1 ? name(s, action) : `${name(s, action)} (try ${attempt})`;
-    const ask = (over: Partial<TraceEvent> = {}) => say({ from: me, to, step: s.id, label: what, detail: attempt === 1 ? `${cap(the)} asks ${to} to ${action === 'do' ? 'run' : 'undo'} ${s.id}.` : `No answer came, so ${the} sends ${name(s, action)} again.`, ...over });
+    const what = replayed ? `Replay ${name(s, action)}` : attempt === 1 ? name(s, action) : `${name(s, action)} (try ${attempt})`;
+    const ask = (over: Partial<TraceEvent> = {}) => say({ from: replayed ? DEAD_LETTERS : me, to, step: s.id, label: what, ...(replayed ? { tone: 'good' as Tone } : {}), detail: replayed ? `Once ${to} is healthy again, the dead letter is sent again.` : attempt === 1 ? `${cap(the)} asks ${to} to ${action === 'do' ? 'run' : 'undo'} ${s.id}.` : `No answer came, so ${the} sends ${name(s, action)} again.`, ...over });
     const answer = (r: Answer) => say({ from: to, to: me, step: s.id, label: r === 'ok' ? 'Done' : 'Refused', tone: r === 'ok' ? 'plain' : 'warn', detail: r === 'ok' ? `${to} answers that ${name(s, action)} is done.` : `${to} answers no.` });
     let result: Answer | 'timeout' = 'timeout';
-    const sent = lead.clock;
+    const sent = clock.t;
+    // Whoever replays a dead letter waits for as long as it takes.
+    const waits = replayed ? Infinity : s.waits;
     let took = work(s, action);
     now = sent;
     /** An answer that comes after the orchestrator stopped waiting is no answer. */
     const hear = (r: Answer) => {
       now = sent + took;
-      if (took <= s.waits) { answer(r); result = r; return; }
-      say({ from: to, to: me, step: s.id, label: 'Answer too late', tone: 'bad', detail: `${to} needs ${took} seconds, but ${the} waits ${s.waits}. Nobody listens to this answer any more.` });
+      if (took <= waits) { answer(r); result = r; return; }
+      say({ from: to, to: me, step: s.id, label: 'Answer too late', tone: 'bad', detail: `${to} needs ${took} seconds, but ${the} waits ${waits}. Nobody listens to this answer any more.` });
+    };
+    let gaveUp = false;
+    const giveUp = () => {
+      if (gaveUp) return;
+      gaveUp = true;
+      now = sent + (replayed ? took : s.waits);
+      say({ from: me, to: me, step: s.id, label: 'No answer in time', tone: 'warn', detail: `${cap(the)} cannot tell whether the work was done or not.` });
     };
 
     if (isDown || fault === 'outage') {
@@ -223,17 +253,19 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
       ask();
       if (s.idempotent) seen.set(s.id, 'rejected');
       now = sent + took;
-      say({ from: to, to: me, step: s.id, label: 'Refused', tone: 'bad', fault, detail: `${to} says no for a business reason, such as no stock or a declined card. Nothing is committed on this try.${took > s.waits ? ` It took ${took} seconds and ${the} waited ${s.waits}, so nobody hears it.` : ''}` });
-      if (took <= s.waits) result = 'no';
+      say({ from: to, to: me, step: s.id, label: 'Refused', tone: 'bad', fault, detail: `${to} says no for a business reason, such as no stock or a declined card. Nothing is committed on this try.${took > waits ? ` It took ${took} seconds and ${the} waited ${waits}, so nobody hears it.` : ''}` });
+      if (took <= waits) result = 'no';
     } else if (fault === 'crash-before-commit') {
       size++;
       ask();
       say({ from: to, to, step: s.id, label: 'Crash before commit', tone: 'bad', fault, detail: `${to} crashes before it saves anything, and never answers.` });
-    } else if (fault === 'delay-short' || fault === 'delay-long') {
-      ask({ lost: true, tone: 'bad', fault, detail: fault === 'delay-short' ? 'The message is held up. It will arrive just after the next message is handled.' : 'The message is held up. It will arrive after the saga has ended.' });
-      late.push({ step: s, action, wait: fault === 'delay-short' ? 1 : Infinity, lead });
+    } else if (fault === 'delay-short' || fault === 'delay-long' || fault === ANY_DELAY) {
+      ask({ lost: true, tone: 'bad', fault, detail: `The message is held up. ${held(wait) ?? 'It will arrive after the saga has ended.'}` });
+      late.push({ step: s, action, wait, lead, address });
     } else {
       ask();
+      // Told in the order of the clock: first the caller gives up, then the work is done.
+      if (took > waits && (!fault || fault === 'duplicate')) giveUp();
       now = sent + took;
       const r = handle(s, action);
       if (fault === 'duplicate') {
@@ -256,99 +288,153 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
         if (s.outbox) {
           took += s.outboxTakes;
           now = sent + took;
-          const late = took > s.waits;
-          say({ from: to, to: me, step: s.id, label: 'Answer sent from the outbox', tone: late ? 'warn' : 'good', detail: `The answer was saved in the same commit as the change, so ${to} can send it again.${late ? ` It takes ${took} seconds and ${the} waited ${s.waits}, so nobody hears it.` : ''}` });
+          const late = took > waits;
+          say({ from: to, to: me, step: s.id, label: 'Answer sent from the outbox', tone: late ? 'warn' : 'good', detail: `The answer was saved in the same commit as the change, so ${to} can send it again.${late ? ` It takes ${took} seconds and ${the} waited ${waits}, so nobody hears it.` : ''}` });
           if (!late) result = r;
         }
       } else hear(r);
     }
-    lead.clock = now = sent + (result === 'timeout' ? s.waits : took);
-    if (result === 'timeout') say({ from: me, to: me, step: s.id, label: 'No answer in time', tone: 'warn', detail: `${cap(the)} cannot tell whether the work was done or not.` });
-    for (const m of waiting) if (m.wait === 1) arrive(m); else late.push(m);
+    if (result === 'timeout') giveUp();
+    clock.t = now = sent + (result === 'timeout' && !replayed ? s.waits : took);
+    for (const m of waiting) if (--m.wait === 0) arrive(m); else late.push(m);
     return result;
   }
 
   function* orchestrate(lead: Lead): Machine {
     const { me, the, steps } = lead;
-    const expired = () => saga.timeLimit !== null && me === ORCHESTRATOR && lead.clock >= saga.timeLimit;
-    const outOfTime = (then: string) => { now = lead.clock; say({ from: me, to: me, label: 'Time limit reached', tone: 'warn', detail: `The saga may take ${saga.timeLimit} seconds. ${then}` }); };
-    function* attempts(s: Step, action: Action): Generator<string, Answer | 'timeout' | null, void> {
+    const needs = waitsFor(steps);
+    const expired = (t: number) => saga.timeLimit !== null && me === ORCHESTRATOR && t >= saga.timeLimit;
+    const outOfTime = (t: number, then: string) => { now = t; say({ from: me, to: me, label: 'Time limit reached', tone: 'warn', detail: `The saga may take ${saga.timeLimit} seconds. ${then}` }); };
+    type Clock = { t: number };
+    function* attempts(s: Step, action: Action, clock: Clock): Generator<string, Answer | 'timeout' | null, void> {
       const tries = 1 + (action === 'do' ? s.retries : s.undoRetries);
       for (let a = 1; a <= tries; a++) {
         if (a > 1) {
-          lead.clock += s.pause;
-          if (action === 'do' && s.onTimeout !== 'wait' && expired()) { outOfTime(`${s.id} is not tried again.`); return 'timeout'; }
+          clock.t += s.pause;
+          if (action === 'do' && s.onTimeout !== 'wait' && expired(clock.t)) { outOfTime(clock.t, `${s.id} is not tried again.`); return 'timeout'; }
         }
         yield addressOf(s.id, action, a);
-        const r = send(lead, s, action, a);
+        const r = send(lead, clock, s, action, a);
         if (r !== 'timeout') return r;
       }
       return 'timeout';
     }
-    const park = (s: Step, action: Action) => { now = lead.clock; return say({ from: me, to: DEAD_LETTERS, step: s.id, label: name(s, action), tone: 'bad', detail: `No tries are left for ${name(s, action)}, so it goes to the dead-letter queue.` }); };
-    function replay(s: Step, action: Action): Answer {
-      now = lead.clock;
-      say({ from: DEAD_LETTERS, to: s.service, step: s.id, label: `Replay ${name(s, action)}`, tone: 'good', detail: `Once ${s.service} is healthy again, the dead letter is sent again and gets an answer.` });
-      lead.clock = now = lead.clock + work(s, action);
-      const r = handle(s, action);
-      say({ from: s.service, to: me, step: s.id, label: r === 'ok' ? 'Done' : 'Refused', detail: `${s.service} answers at last.` });
-      return r;
+    const park = (s: Step, action: Action, t: number) => { now = t; say({ from: me, to: DEAD_LETTERS, step: s.id, label: name(s, action), tone: 'bad', detail: `No tries are left for ${name(s, action)}, so it goes to the dead-letter queue.` }); };
+    /** Sends a dead letter again until it gets an answer. Each time can fail too. */
+    function* replay(s: Step, action: Action, clock: Clock): Generator<string, Answer | null, void> {
+      for (let a = 2 + (action === 'do' ? s.retries : s.undoRetries); ; a++) {
+        yield addressOf(s.id, action, a);
+        const r = send(lead, clock, s, action, a, true);
+        if (r !== 'timeout') return r;
+        park(s, action, clock.t);
+      }
     }
-    function* rollBack(from: number, why: string): Generator<string, Outcome | null, void> {
+    function* rollBack(list: Step[], why: string): Generator<string, Outcome | null, void> {
+      const clock: Clock = { get t() { return lead.clock; }, set t(v) { lead.clock = v; } };
+      now = clock.t;
       say({ from: me, to: me, label: 'Start undoing', tone: 'warn', detail: why });
       const dead: Step[] = [];
-      for (let i = from; i >= 0; i--) {
-        const s = steps[i]!;
+      for (const s of list) {
         if (!s.undo) { say({ from: me, to: me, step: s.id, label: `${s.id} cannot be undone`, tone: 'bad', detail: `${s.id} has no undo, so its change stays although the saga is being rolled back.` }); continue; }
-        const r = yield* attempts(s, 'undo');
+        const r = yield* attempts(s, 'undo', clock);
         if (r === null) return null;
-        if (r === 'timeout') { park(s, 'undo'); dead.push(s); }
+        if (r === 'timeout') { park(s, 'undo', clock.t); dead.push(s); }
       }
-      if (saga.deadLetters === 'replay') for (const s of dead) replay(s, 'undo');
-      else if (dead.length) return 'stuck';
+      if (saga.deadLetters === 'replay') { for (const s of dead) if ((yield* replay(s, 'undo', clock)) === null) return null; } else if (dead.length) return 'stuck';
       return 'rolled_back';
     }
-    function* body(): Generator<string, Outcome | null, void> {
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i]!;
-        if (expired()) { outOfTime(`${cap(the)} does not start ${s.id}.`); return yield* rollBack(i - 1, `The time is up, so ${the} undoes the steps already done, newest first.`); }
-        let r = yield* attempts(s, 'do');
-        if (r === null) return null;
-        if (r === 'timeout' && s.onTimeout === 'wait') {
-          park(s, 'do');
-          if (saga.deadLetters === 'leave') return 'stuck';
-          r = replay(s, 'do');
-        }
-        if (r === 'ok') continue;
-        if (r === 'no') return yield* rollBack(i - 1, `${s.id} was refused, so ${the} undoes the steps before it, newest first.`);
-        if (s.onTimeout === 'undo-too') return yield* rollBack(i, `${s.id} never answered. It may have been done, so ${the} undoes it too, then the steps before it.`);
-        return yield* rollBack(i - 1, `${s.id} never answered. ${cap(the)} assumes it was not done and undoes only the steps before it.`);
-      }
-      return 'completed';
+    /** One step from its first message to its last answer. */
+    function* forward(s: Step, clock: Clock): Generator<string, Answer | 'timeout' | 'parked' | null, void> {
+      const r = yield* attempts(s, 'do', clock);
+      if (r !== 'timeout' || s.onTimeout !== 'wait') return r;
+      park(s, 'do', clock.t);
+      return saga.deadLetters === 'leave' ? 'parked' : yield* replay(s, 'do', clock);
     }
+    function* body(): Generator<Turn, Outcome | null, void> {
+      interface Thread { i: number; clock: Clock; gen: Generator<string, Answer | 'timeout' | 'parked' | null, void>; address: string }
+      const over = new Map<number, number>();
+      const done: Step[] = [];
+      let running: Thread[] = [];
+      let why: string | null = null;
+      let parked = false;
+      const started = new Set<number>();
+      for (;;) {
+        // Start every step whose turn has come. After a failure nothing new begins.
+        for (let i = 0; i < steps.length && why === null && !parked; i++) {
+          if (started.has(i) || !needs[i]!.every((k) => over.has(k))) continue;
+          const s = steps[i]!, t = Math.max(0, ...needs[i]!.map((k) => over.get(k)!));
+          if (expired(t)) { outOfTime(t, `${cap(the)} does not start ${s.id}.`); why = `The time is up, so ${the} undoes the steps already done, newest first.`; break; }
+          started.add(i);
+          if (s.when && !s.when.test(state)) {
+            now = t;
+            say({ from: me, to: me, step: s.id, label: `${s.id} is skipped`, skipped: true, detail: `"${s.when.text}" is false at this moment, so ${the} leaves out ${s.id}.` });
+            over.set(i, t);
+            i = -1;
+            continue;
+          }
+          const clock = { t }, gen = forward(s, clock);
+          running.push({ i, clock, gen, address: gen.next().value as string });
+          running.sort((a, b) => a.i - b.i);
+        }
+        if (!running.length) break;
+        let turn = running[0]!;
+        const { address } = turn;
+        yield { address, ahead: running.slice(1).map((x) => steps[x.i]!.id) };
+        const first = goesAhead(address);
+        if (first !== null) {
+          const other = running.slice(1).find((x) => steps[x.i]!.id === first);
+          if (other) { starts.push(deliveries.length); turn = other; guests = []; } else notUsed(address, { fault: AHEAD, who: first });
+        }
+        const s = steps[turn.i]!, r = turn.gen.next();
+        if (!r.done) { turn.address = r.value; continue; }
+        lead.clock = Math.max(lead.clock, turn.clock.t);
+        if (r.value === null) return null;
+        running = running.filter((x) => x !== turn);
+        over.set(turn.i, turn.clock.t);
+        if (r.value === 'ok') done.unshift(s);
+        else if (r.value === 'parked') parked = true;
+        else if (r.value === 'no') why ??= `${s.id} was refused, so ${the} undoes the steps ${alone ? 'before it' : 'already done'}, newest first.`;
+        else if (s.onTimeout === 'undo-too') { done.unshift(s); why ??= `${s.id} never answered. It may have been done, so ${the} undoes it too, then the steps ${alone ? 'before it' : 'already done'}.`; }
+        else why ??= `${s.id} never answered. ${cap(the)} assumes it was not done and undoes only the steps ${alone ? 'before it' : 'already done'}.`;
+      }
+      if (parked) return 'stuck';
+      if (why === null) return 'completed';
+      const undo = rollBack(done, why);
+      for (let r = undo.next(); ; r = undo.next()) {
+        if (r.done) return r.value;
+        yield { address: r.value, ahead: [] };
+      }
+    }
+    const alone = steps.every((s) => !s.after);
     const result = yield* body();
     now = lead.clock;
     const outcome = result ?? 'stuck';
-    finish(me, outcome, {
+    finish(lead, outcome, {
       completed: 'Every step answered yes.', rolled_back: `${cap(the)} has finished undoing.`,
       stuck: result === null ? `${cap(the)} kept its progress only in memory, so after the crash nothing finishes the saga or undoes the steps already done.` : 'A message is left in the dead-letter queue and nobody handles it.',
     }[outcome]);
     return outcome;
   }
 
-  function finish(me: string, outcome: Outcome, detail: string) {
-    const what = me === OTHER_SAGA ? 'Other saga' : 'Saga';
-    say({ from: me, to: me, label: `${what} ${{ completed: 'completed', rolled_back: 'rolled back', stuck: 'stuck' }[outcome]}`, tone: outcome === 'stuck' ? 'bad' : 'plain', detail });
+  function finish(lead: Lead, outcome: Outcome, detail: string) {
+    const me = lead.style === 'choreography' && lead.me === ORCHESTRATOR ? CALLER : lead.me;
+    say({ from: me, to: me, label: `${lead.title} ${{ completed: 'completed', rolled_back: 'rolled back', stuck: 'stuck' }[outcome]}`, tone: outcome === 'stuck' ? 'bad' : 'plain', detail });
   }
 
   // ---- A saga without one: each service reacts to the event before it ----
 
-  function* choreograph(): Machine {
+  function* choreograph(lead: Lead): Machine {
+    /** Who started the saga and waits to hear how it ended. */
+    const caller = lead.me === ORCHESTRATOR ? CALLER : lead.me;
+    const timeLimit = lead.me === ORCHESTRATOR ? saga.timeLimit : null;
     /** again: a copy, a late arrival or a replay. It is handled as it is, with no new failure. */
-    interface Message { i: number; action: Action; from: string; tries: number; at: number; again?: 'late' | 'replay' }
-    const steps = saga.steps;
-    let queue: Message[] = [{ i: 0, action: 'do', from: CALLER, tries: 0, at: 0 }];
-    const held: Message[] = [];
+    interface Message { i: number; action: Action; from: string; tries: number; at: number; again?: 'late' | 'replay'; wait?: number; address?: string }
+    const { steps } = lead;
+    const needs = waitsFor(steps);
+    /** Without "after" each event has one listener, and there is only one order. */
+    const branches = steps.some((s) => s.after);
+    const queue: Message[] = [];
+    let delayed: Message[] = [];
     const dead: Message[] = [];
     const counts = new Map<string, number>();
     const published = new Set<string>();
@@ -359,24 +445,67 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
     let asked: Set<number> | null = null;
     let rounds = 0;
 
-    const post = (i: number, action: Action, from: string) => { queue.push({ i, action, from, tries: 0, at: now }); };
+    const started = new Set<number>(), skipped = new Set<number>(), finished = new Set<number>();
+    function post(i: number, action: Action, from: string) {
+      const s = steps[i]!;
+      if (action === 'do') {
+        started.add(i);
+        if (s.when && !s.when.test(state)) {
+          skipped.add(i);
+          say({ from: s.service, to: s.service, step: s.id, label: `${s.id} is skipped`, skipped: true, detail: `"${s.when.text}" is false at this moment, so ${s.service} leaves out ${s.id} and passes the event on.` });
+          carryOn(i);
+          return;
+        }
+        skipped.delete(i);
+      }
+      queue.push({ i, action, from, tries: 0, at: now });
+    }
+    /** Step i is over, so the steps that listen for it may begin. */
+    function carryOn(i: number) {
+      const from = steps[i]!.service;
+      finished.add(i);
+      if (steps.every((_, k) => finished.has(k)) && !needs.some((n) => n.includes(i))) {
+        if (!asked) end('completed');
+        say({ from, to: caller, step: steps[i]!.id, label: 'Completed', detail: asked ? 'The last step is done, but the caller has already given up on the saga.' : 'The last step is done, and the caller hears that the saga is complete.' });
+        return;
+      }
+      needs.forEach((n, k) => { if (n.includes(i) && n.every((x) => finished.has(x))) post(k, 'do', from); });
+    }
+    function toldEnd(from: string) {
+      end('rolled_back');
+      say({ from, to: caller, label: 'Rolled back', tone: 'warn', detail: 'The last undo is done, and the caller hears that the saga was rolled back.' });
+    }
+    // With branches, news of a refusal travels both ways from service to service, and each one undoes its step once.
+    const told = new Set<number>(), paths = new Set<string>(), open = new Set<number>();
+    function spread(i: number) {
+      const near = [...needs[i]!, ...needs.flatMap((n, k) => (n.includes(i) ? [k] : [])), ...(needs[i]!.length ? [] : needs.flatMap((n, k) => (n.length || k === i ? [] : [k])))];
+      for (const k of near.sort((a, b) => b - a)) {
+        const path = `${i}>${k}`, s = steps[k]!;
+        if (!started.has(k) || (told.has(k) && !paths.has(path))) continue;
+        told.add(k);
+        paths.add(path);
+        if (s.undo && !skipped.has(k)) { open.add(k); post(k, 'undo', steps[i]!.service); continue; }
+        if (!skipped.has(k)) say({ from: s.service, to: s.service, step: s.id, label: `${s.id} cannot be undone`, tone: 'bad', detail: `${s.id} has no undo, so its change stays, and the event is passed on.` });
+        spread(k);
+      }
+    }
     /** Nobody has heard how the saga ended, and the time is up. */
     function watchdog() {
-      now = Math.max(now, saga.timeLimit!);
+      now = Math.max(now, timeLimit!);
       rounds++;
       asked ??= new Set(steps.flatMap((s, i) => (s.undo ? [i] : [])));
-      say({ from: CALLER, to: CALLER, label: 'Time limit reached', tone: 'warn', detail: `The watchdog has waited ${saga.timeLimit} seconds and does not know how the saga ended. It asks every service ${rounds > 1 ? 'that has not confirmed its undo ' : ''}to undo its step.` });
-      queue.unshift(...[...asked].sort((a, b) => b - a).map((i): Message => ({ i, action: 'undo', from: CALLER, tries: 0, at: now })));
+      say({ from: caller, to: caller, label: 'Time limit reached', tone: 'warn', detail: `The watchdog has waited ${timeLimit} seconds and does not know how the saga ended. It asks every service ${rounds > 1 ? 'that has not confirmed its undo ' : ''}to undo its step.` });
+      queue.unshift(...[...asked].sort((a, b) => b - a).map((i): Message => ({ i, action: 'undo', from: caller, tries: 0, at: now })));
       if (!asked.size) end('rolled_back');
     }
     function undoBefore(i: number, from: string) {
       for (let k = i - 1; k >= 0; k--) {
         const s = steps[k]!;
+        if (skipped.has(k)) continue;
         if (s.undo) { post(k, 'undo', from); return; }
         say({ from: s.service, to: s.service, step: s.id, label: `${s.id} cannot be undone`, tone: 'bad', detail: `${s.id} has no undo, so its change stays, and the event is passed on to the step before it.` });
       }
-      end('rolled_back');
-      say({ from, to: CALLER, label: 'Rolled back', tone: 'warn', detail: 'The last undo is done, and the caller hears that the saga was rolled back.' });
+      toldEnd(from);
     }
     /** The event that tells the next service what happened. */
     function publish(m: Message, r: Answer) {
@@ -388,16 +517,17 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
           asked.delete(m.i);
           if (asked.size || ended) return;
           end('rolled_back');
-          say({ from: s.service, to: CALLER, label: 'Rolled back', tone: 'warn', detail: 'Every service has confirmed its undo.' });
+          say({ from: s.service, to: caller, label: 'Rolled back', tone: 'warn', detail: 'Every service has confirmed its undo.' });
           return;
         }
         if (r === 'no') return;
       }
-      if (m.action === 'do' && r === 'ok') {
-        if (m.i < steps.length - 1) { post(m.i + 1, 'do', s.service); return; }
-        if (!asked) end('completed');
-        say({ from: s.service, to: CALLER, step: s.id, label: 'Completed', detail: asked ? 'The last step is done, but the caller has already given up on the saga.' : 'The last step is done, and the caller hears that the saga is complete.' });
-      } else undoBefore(m.i, s.service);
+      if (m.action === 'do' && r === 'ok') { carryOn(m.i); return; }
+      if (!branches) { undoBefore(m.i, s.service); return; }
+      told.add(m.i);
+      open.delete(m.i);
+      spread(m.i);
+      if (!open.size && !ended) toldEnd(s.service);
     }
     /** Handles one copy. Returns null when the service recognises it and its event has already gone out. */
     function perform(m: Message): Answer | null {
@@ -416,32 +546,55 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
     /** The service never confirmed the message, so the queue delivers it again. */
     const redeliver = (m: Message) => {
       const s = steps[m.i]!;
-      if (m.tries >= (m.action === 'do' ? s.retries : s.undoRetries)) park(m);
+      if (m.again || m.tries >= (m.action === 'do' ? s.retries : s.undoRetries)) park(m);
       else queue.unshift({ ...m, tries: m.tries + 1, at: m.at + s.waits + s.pause });
     };
 
+    /** Counts a handled message, and lets the delayed ones in whose time has come. */
+    const tick = () => {
+      const due = delayed.filter((m) => m.wait !== undefined && --m.wait === 0);
+      delayed = delayed.filter((m) => !due.includes(m));
+      queue.unshift(...due.map((m): Message => ({ ...m, again: 'late', at: now })));
+    };
+    const key = (m: Message) => `${steps[m.i]!.id}${m.action === 'undo' ? '/undo' : ''}`;
+
+    needs.forEach((n, i) => { if (!n.length) post(i, 'do', caller); });
     for (;;) {
-      if (saga.timeLimit !== null && !ended && !asked && queue.length && queue[0]!.at >= saga.timeLimit) { now = queue[0]!.at; watchdog(); continue; }
-      let m = queue.shift();
-      if (!m && saga.deadLetters === 'replay' && dead.length) m = { ...dead.shift()!, again: 'replay', at: now };
-      if (!m && saga.timeLimit !== null && !ended && rounds < 3) { watchdog(); continue; }
-      if (!m && held.length) m = { ...held.shift()!, again: 'late', at: now };
-      if (!m) break;
+      if (timeLimit !== null && !ended && !asked && queue.length && queue[0]!.at >= timeLimit) { now = queue[0]!.at; watchdog(); continue; }
+      if (!queue.length) {
+        if (saga.deadLetters === 'replay' && dead.length) { queue.push({ ...dead.shift()!, again: 'replay', at: now }); continue; }
+        if (timeLimit !== null && !ended && rounds < 3) { watchdog(); continue; }
+        if (!delayed.length) break;
+        const m = delayed.shift()!;
+        // It was to come after more messages than there are.
+        if (m.address) used.delete(m.address);
+        queue.push({ ...m, again: 'late', at: now });
+        continue;
+      }
+      let m = queue[0]!;
       now = m.at;
-      const s = steps[m.i]!, to = s.service, what = name(s, m.action);
-      if (m.again) {
-        const replayed = m.again === 'replay';
-        say({ from: replayed ? DEAD_LETTERS : m.from, to, step: s.id, label: `${replayed ? 'Replay' : 'Late'} ${what}`, tone: replayed ? 'good' : 'warn', detail: replayed ? `Once ${to} is healthy again, the dead letter is delivered again.` : 'The delayed message arrives now.' });
+      if (m.again === 'late') {
+        queue.shift();
+        say({ from: m.from, to: steps[m.i]!.service, step: steps[m.i]!.id, label: `Late ${name(steps[m.i]!, m.action)}`, tone: 'warn', detail: 'The delayed message arrives now.' });
         process(m);
         continue;
       }
-      const n = (counts.get(`${s.id}:${m.action}`) ?? 0) + 1;
+      const number = (x: Message) => (counts.get(`${steps[x.i]!.id}:${x.action}`) ?? 0) + 1;
+      const host = addressOf(steps[m.i]!.id, m.action, number(m));
+      yield { address: host, ahead: branches ? [...new Set(queue.filter((x) => !x.again).map(key))].filter((x) => x !== key(m)) : [] };
+      const first = goesAhead(host);
+      if (first !== null) {
+        const other = queue.find((x) => !x.again && key(x) === first && key(x) !== key(m));
+        if (other) { starts.push(deliveries.length); m = other; guests = []; now = m.at; } else notUsed(host, { fault: AHEAD, who: first });
+      }
+      queue.splice(queue.indexOf(m), 1);
+      const s = steps[m.i]!, to = s.service, what = name(s, m.action), n = number(m), replayed = m.again === 'replay';
       counts.set(`${s.id}:${m.action}`, n);
-      const address = addressOf(s.id, m.action, n);
-      yield address;
       const action = m.action, tries = m.tries;
-      const fault = injected(address, saga.faults.filter((f) => (f === 'reject' ? canReject(s, action) : f === 'outage' ? tries === 0 : f !== 'orchestrator-crash')), true);
-      const event = (over: Partial<TraceEvent> = {}) => say({ from: m.from, to, step: s.id, label: n === 1 ? what : `${what} (delivery ${n})`, detail: tries ? `${to} did not confirm the message, so the queue delivers it again.` : `${m.from === CALLER ? 'The caller starts the saga' : `An event from ${m.from} arrives`}, and ${to} reacts by ${action === 'do' ? 'running' : 'undoing'} ${s.id}.`, ...over });
+      const { fault, wait } = injected(addressOf(s.id, action, n), lead.faults.filter((f) => (f === 'reject' ? canReject(s, action) : f === 'outage' ? tries === 0 && !replayed : f !== 'orchestrator-crash')));
+      const event = (over: Partial<TraceEvent> = {}) => say({ from: replayed ? DEAD_LETTERS : m.from, to, step: s.id, label: replayed ? `Replay ${what}` : n === 1 ? what : `${what} (delivery ${n})`, ...(replayed ? { tone: 'good' as Tone } : {}), detail: replayed ? `Once ${to} is healthy again, the dead letter is delivered again.` : tries ? `${to} did not confirm the message, so the queue delivers it again.` : `${m.from === caller ? 'The caller starts the saga' : `An event from ${m.from} arrives`}, and ${to} reacts by ${action === 'do' ? 'running' : 'undoing'} ${s.id}.`, ...over });
+      const later = delayed;
+      delayed = [];
 
       if (fault === 'outage') {
         size++;
@@ -458,10 +611,10 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
         event();
         say({ from: to, to, step: s.id, label: 'Crash before commit', tone: 'bad', fault, detail: `${to} crashes before it saves anything. It never confirmed the message.` });
         redeliver(m);
-      } else if (fault === 'delay-short' || fault === 'delay-long') {
-        event({ lost: true, tone: 'bad', fault, detail: fault === 'delay-short' ? 'The message is held up. It will arrive just after the next message is handled.' : 'The message is held up. It will arrive after every other message.' });
-        if (fault === 'delay-long') held.push(m);
-        else queue.splice(1, 0, { ...m, again: 'late' });
+      } else if (fault === 'delay-short' || fault === 'delay-long' || fault === ANY_DELAY) {
+        event({ lost: true, tone: 'bad', fault, detail: `The message is held up. ${held(wait) ?? 'It will arrive after every other message.'}` });
+        if (wait === 1 && !queue.length) queue.push({ ...m, again: 'late' });
+        else later.push({ ...m, ...(wait === Infinity ? {} : { wait: wait + 1 }), ...(fault === ANY_DELAY ? { address: addressOf(s.id, action, n) } : {}) });
       } else {
         event();
         if (fault === 'lost-reply' || fault === 'crash-after-commit') {
@@ -478,22 +631,24 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
           const slow = work(s, action) > s.waits;
           process(m);
           // Still working when the queue stops waiting, so it hands the message out once more.
-          if (slow && tries < (action === 'do' ? s.retries : s.undoRetries)) queue.push({ ...m, tries: tries + 1, at: m.at + s.waits });
+          if (slow && !replayed && tries < (action === 'do' ? s.retries : s.undoRetries)) queue.push({ ...m, tries: tries + 1, at: m.at + s.waits });
           if (fault === 'duplicate') {
             say({ from: m.from, to, step: s.id, label: `${what} again`, tone: 'bad', fault, detail: 'The queue delivers the same message twice. At-least-once delivery allows this.' });
             process(m);
           }
         }
       }
+      delayed = [...later, ...delayed];
+      tick();
     }
     // Once the watchdog has had everything undone, a step left in the queue no longer matters.
-    const open = asked && ended ? dead.filter((m) => m.action === 'undo') : dead;
-    const outcome: Outcome = open.length ? 'stuck' : ended ?? 'stuck';
+    const left = asked && ended ? dead.filter((m) => m.action === 'undo') : dead;
+    const outcome: Outcome = left.length ? 'stuck' : ended ?? 'stuck';
     now = endedAt ?? now;
-    firstSeconds = now;
-    finish(CALLER, outcome, {
+    lead.clock = now;
+    finish(lead, outcome, {
       completed: 'The caller was told that every step is done.', rolled_back: 'The caller was told that the saga was rolled back.',
-      stuck: open.length ? 'A message is left in the dead-letter queue and nobody handles it.' : 'No message is left, and the caller was never told how the saga ended. Nothing in this design notices.',
+      stuck: left.length ? 'A message is left in the dead-letter queue and nobody handles it.' : 'No message is left, and the caller was never told how the saga ended. Nothing in this design notices.',
     }[outcome]);
     return outcome;
   }
@@ -501,49 +656,61 @@ export function simulate(saga: Saga, plan: PlannedFault[], withTrace = true): Ru
   // ---- The schedule ----
 
   watch();
-  const lead: Lead = { me: ORCHESTRATOR, the: 'the orchestrator', steps: saga.steps, faults: saga.faults, clock: 0 };
-  const second: Lead | null = saga.other && { me: OTHER_SAGA, the: 'the other saga', steps: saga.other.steps, faults: saga.other.failures ? saga.faults : [], clock: 0 };
-  const first = saga.style === 'choreography' ? choreograph() : orchestrate(lead);
-  const other = second && orchestrate(second);
-  let otherOutcome: Outcome | null = null;
-  let otherBegun = false;
-  let firstOver = false;
-  /** Lets the other saga send one message. */
-  function otherSends() {
-    if (!otherBegun) {
-      otherBegun = true;
-      now = 0;
-      say({ from: OTHER_SAGA, to: OTHER_SAGA, label: 'Other saga starts', tone: 'warn', detail: `${saga.other!.name} starts now, while the first saga is ${firstOver ? 'over' : 'still part way through'}. It sees the data as it is at this moment.` });
-      other!.next();
+  const leads: Lead[] = [
+    { me: ORCHESTRATOR, the: 'the orchestrator', title: 'Saga', style: saga.style, steps: saga.steps, faults: saga.faults, clock: 0 },
+    ...saga.others.map((o): Lead => (o.id === 'other'
+      ? { me: OTHER_SAGA, the: 'the other saga', title: 'Other saga', style: o.style, steps: o.steps, faults: o.failures ? saga.faults : [], clock: 0 }
+      : { me: o.id, the: o.name, title: o.name, style: o.style, steps: o.steps, faults: o.failures ? saga.faults : [], clock: 0 })),
+  ];
+  const parts = leads.map((lead, n) => ({
+    lead, id: n ? saga.others[n - 1]!.id : 'saga', whole: n > 0 && saga.others[n - 1]!.turns === 'whole',
+    machine: lead.style === 'choreography' ? choreograph(lead) : orchestrate(lead), turn: null as Turn | null, outcome: null as Outcome | null,
+  }));
+  type Part = (typeof parts)[number];
+  const asGuest = (p: Part): Guest => ({ fault: p.whole ? OTHER_STARTS : OTHER_STEP, ...(p.id === 'other' ? {} : { who: p.id }) });
+  const ready = (p: Part) => { const r = p.machine.next(); if (r.done) { p.outcome = r.value; p.turn = null; } else p.turn = r.value; };
+  function begin(p: Part) {
+    if (p.turn || p.outcome) return;
+    now = 0;
+    if (p !== parts[0]) say({ from: p.lead.me, to: p.lead.me, label: `${p.lead.title} starts`, tone: 'warn', detail: `${saga.others[parts.indexOf(p) - 1]!.name} starts now, while the first saga is ${parts[0]!.outcome ? 'over' : 'still part way through'}. It sees the data as it is at this moment.` });
+    ready(p);
+  }
+  /** Sends the next message of one saga. */
+  function advance(p: Part, sagas: Guest[]) {
+    begin(p);
+    if (!p.turn) return;
+    guests = [...p.turn.ahead.map((who): Guest => ({ fault: AHEAD, who })), ...sagas];
+    ready(p);
+  }
+  // The first saga that is not over leads. The ones after it run where the plan puts them, or after it.
+  parts.forEach((p, n) => {
+    begin(p);
+    while (p.turn) {
+      const { address } = p.turn;
+      const list = markers.get(address) ?? [];
+      while (list.length && list[0]!.fault !== AHEAD) {
+        const m = list.shift()!;
+        const other = parts.find((x, k) => k > n && !x.outcome && x.id === (m.who ?? 'other'));
+        if (!other) { notUsed(address, m); continue; }
+        starts.push(deliveries.length);
+        do advance(other, []); while (m.fault === OTHER_STARTS && !other.outcome);
+      }
+      if (p.turn) advance(p, parts.slice(n + 1).filter((x) => !x.outcome).map(asGuest));
     }
-    const r = other!.next();
-    if (r.done) otherOutcome = r.value;
+  });
+  for (const m of late) {
+    // It was to come after more messages than there are.
+    if (m.wait !== Infinity && m.address) { const f = faults.get(m.address); if (f?.fault === ANY_DELAY) used.delete(m.address); }
+    arrive(m);
   }
 
-  let turn = first.next();
-  while (!turn.done) {
-    for (const p of markers.get(turn.value) ?? []) {
-      if (!other || otherOutcome) { unusedMarkers.push(`${turn.value}=${p.fault}`); continue; }
-      starts.push(deliveries.length);
-      do otherSends(); while (p.fault === OTHER_STARTS && !otherOutcome);
-    }
-    markers.delete(turn.value);
-    turn = first.next();
+  for (const p of parts) {
+    state.set(`${p.id}.outcome`, p.outcome!);
+    state.set(`${p.id}.seconds`, round(p.lead.clock));
   }
-  firstOver = true;
-  const outcome = turn.value;
-  const otherLeft = !!other && !otherOutcome;
-  // Whatever the other saga has not sent yet, it sends once the first saga is over.
-  while (other && !otherOutcome) otherSends();
-  for (const m of late) arrive(m);
-
-  state.set('saga.outcome', outcome);
-  state.set('saga.seconds', round(firstSeconds ?? lead.clock));
-  if (second) state.set('other.seconds', round(second.clock));
-  if (otherOutcome) state.set('other.outcome', otherOutcome);
-  for (const [address, list] of markers) for (const p of list) unusedMarkers.push(`${address}=${p.fault}`);
+  for (const [address, list] of markers) for (const p of list) notUsed(address, p);
   return {
-    outcome, state, deliveries, size, trace, moments, starts, otherLeft,
+    outcome: parts[0]!.outcome!, state, deliveries, size, trace, moments, starts,
     unused: [...[...faults.keys()].filter((a) => !used.has(a)), ...unusedMarkers],
     broken: saga.rules.filter((r) => (r.always ? moments.has(r.id) : !r.holds(state))).map((r) => r.id),
   };
