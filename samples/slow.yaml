@@ -1,0 +1,38 @@
+# The bank needs longer than the shop is willing to wait. Nothing has to fail:
+# the shop stops listening, asks again, and the rider pays more than once.
+# Times are in seconds.
+name: Rent a bike from a slow bank
+
+services:
+  bikes: { out: 0 }
+  bank:  { charged: 0 }
+
+deadLetters: replay
+
+steps:
+  - id: reserve-bike
+    service: bikes
+    do: out += 1
+    undo: out -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+
+  - id: charge-rider
+    service: bank
+    do: charged += 12
+    undo: charged -= 12
+    undoIdempotent: true
+    onTimeout: undo-too
+    takes: 15
+    waits: 10
+    pause: 30
+
+rules:
+  - id: charged-once
+    then: bank.charged <= 12
+  - id: paid-means-bike
+    when: bank.charged > 0
+    then: bikes.out == 1
+  - id: answer-within-two-minutes
+    then: saga.seconds <= 120

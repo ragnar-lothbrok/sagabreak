@@ -98,7 +98,8 @@ function main(argv: string[]): number {
 function printTrace(run: Run) {
   run.trace.forEach((e, i) => {
     const who = e.from === e.to ? e.from : `${e.from} ${e.lost ? '--x' : '-->'} ${e.to}`;
-    console.log(`${String(i + 1).padStart(3)}  ${who.padEnd(32)} ${e.label}${e.fault ? `  [${e.fault}]` : ''}`);
+    const time = e.seconds === undefined ? '' : `${`${e.seconds}s`.padStart(6)}  `;
+    console.log(`${String(i + 1).padStart(3)}  ${time}${who.padEnd(32)} ${e.label}${e.fault ? `  [${e.fault}]` : ''}`);
   });
 }
 

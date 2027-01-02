@@ -14,6 +14,8 @@ import {
   addressOf, count, describeCoverage, describeEnd, describeFault, describePlan, editText, EVENT_NAMES, explore, FAULT_NAMES,
   faultCount, isMarker, OTHER_STARTS, OTHER_STEP, parseSaga, SagaError, simulate, suggestFixes, type Exploration, type PlannedFault, type Run, type Saga,
 } from '../engine/index.ts';
+import slow from '../../samples/slow.yaml';
+import slowFixed from '../../samples/slow-fixed.yaml';
 import { drawDiagram } from './diagram.ts';
 import { readLink, writeLink } from './link.ts';
 import { fileName, nameIn } from './save.ts';
@@ -26,6 +28,7 @@ const SAMPLES: Record<string, [string, string]> = {
   spend: ['Two sagas, one balance', spend], 'spend-fixed': ['Two sagas, one balance, fixed', spendFixed],
   trip: ['Two sagas taking turns', trip], 'trip-fixed': ['Two sagas taking turns, fixed', tripFixed],
   course: ['No orchestrator, only events', course], 'course-fixed': ['No orchestrator, only events, fixed', courseFixed],
+  slow: ['A slow bank, in seconds', slow], 'slow-fixed': ['A slow bank, in seconds, fixed', slowFixed],
 };
 const FAULT_CHOICES = [1, 2, 3, 4, 5];
 const RUN_CHOICES = [1000, 10_000, 60_000, 200_000];
@@ -213,7 +216,7 @@ function drawPlan() {
 function go(i: number) {
   at = Math.max(0, Math.min(i, run.trace.length - 1));
   const e = run.trace[at]!;
-  $('position').textContent = `${at + 1} of ${run.trace.length}`;
+  $('position').textContent = `${at + 1} of ${run.trace.length}${e.seconds === undefined ? '' : `, at ${count(e.seconds, 'second')}`}`;
   $('now').replaceChildren(el('strong', {}, `${e.label}. `), e.detail);
   $<HTMLButtonElement>('first').disabled = $<HTMLButtonElement>('prev').disabled = at === 0;
   $<HTMLButtonElement>('last').disabled = $<HTMLButtonElement>('next').disabled = at === run.trace.length - 1;

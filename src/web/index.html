@@ -103,6 +103,8 @@
         <dt>canFail</dt><dd>Whether the service may refuse for a business reason. The default is true.</dd>
         <dt>outbox</dt><dd>The answer is saved with the change, so a crash or a lost message cannot swallow it.</dd>
         <dt>onTimeout</dt><dd>When no try got an answer: assume-failed, undo-too, or wait (keep the message until it is answered).</dd>
+        <dt>takes, waits, pause</dt><dd>Seconds the service needs, seconds before a try is given up (10 if you say nothing), and seconds between tries. An answer that comes later than <code>waits</code> is not heard.</dd>
+        <dt>timeLimit</dt><dd>Seconds after which the whole saga gives up and is undone. Rules can read <code>saga.seconds</code>.</dd>
         <dt>requires</dt><dd>A condition on the service's own data, such as <code>ben.balance &gt;= 50</code>. The service refuses the step when it is false.</dd>
         <dt>deadLetters</dt><dd>leave, or replay once the service is healthy.</dd>
         <dt>onOrchestratorCrash</dt><dd>resume (the default): the orchestrator reads its log after a crash and sends the open message again. forget: it kept progress in memory, so the saga is left half done.</dd>

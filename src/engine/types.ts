@@ -30,6 +30,14 @@ export interface Step {
   canFail: boolean;
   outbox: boolean;
   onTimeout: OnTimeout;
+  /** Seconds the service needs for the work. */
+  takes: number;
+  /** Seconds without an answer before a try is given up. In a choreography: before the queue delivers again. */
+  waits: number;
+  /** Seconds between two tries. */
+  pause: number;
+  /** Extra seconds for an answer that goes through the outbox after a crash. */
+  outboxTakes: number;
   /** The service refuses the step when this is false. Null when there is no condition. */
   requires: { text: string; test: (state: State) => boolean } | null;
 }
@@ -66,6 +74,10 @@ export interface Saga {
   onOrchestratorCrash: OnOrchestratorCrash;
   /** A second saga that works on the same data. */
   other: OtherSaga | null;
+  /** Seconds after which the saga gives up and is undone. Null for no limit. */
+  timeLimit: number | null;
+  /** True when the file says anything about time, so that reports show seconds. */
+  timed: boolean;
   faults: Fault[];
   maxFaults: number;
   maxRuns: number;

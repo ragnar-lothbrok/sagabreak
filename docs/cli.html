@@ -116,7 +116,7 @@ jobs:
 <tr><td><code>broken</code></td><td>The ids of the rules broken at the end.</td></tr>
 <tr><td><code>unused</code></td><td>Planned failures that never happened, because the message was not sent or could not fail that way.</td></tr>
 <tr><td><code>state</code></td><td>The final value of every field, plus <code>saga.outcome</code>.</td></tr>
-<tr><td><code>trace</code></td><td>Every message in order, with <code>from</code>, <code>to</code>, <code>label</code>, <code>detail</code>, and the state after it. <code>commit</code> is there when a service saved a change: <code>do</code> or <code>undo</code>.</td></tr>
+<tr><td><code>trace</code></td><td>Every message in order, with <code>from</code>, <code>to</code>, <code>label</code>, <code>detail</code>, and the state after it. <code>seconds</code> is there when the file says something about time. <code>commit</code> is there when a service saved a change: <code>do</code> or <code>undo</code>.</td></tr>
 </table></div>
 </main>
 <footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>

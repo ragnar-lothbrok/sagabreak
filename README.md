@@ -23,6 +23,7 @@ More detail is in the [docs](https://ragnar-lothbrok.github.io/sagabreak/docs/) 
 - Covers both ways to build a saga: one orchestrator that asks each service, or a choreography in which each service reacts to the event before it.
 - Can run a second saga on the same data, whole in one gap or message by message, to find dirty reads and sagas that block each other.
 - Checks rules at the end of a run, or after every commit for things that must never happen, such as "sent before paid".
+- Counts seconds: slow services, how long the caller waits, pauses between tries, and a time limit or watchdog for the whole saga.
 - Tries every combination of failures up to a limit and reports the shortest one that breaks each rule.
 - Plays a run back one message at a time on a sequence diagram, with each service's data beside it.
 - Suggests a fix (idempotency key, outbox, retry, undo after a timeout, a durable orchestrator log, or a new step order), tests it, and shows the result before and after.
@@ -61,7 +62,7 @@ There is no arrow from the browser back to GitHub Pages or to any other host. Th
 | Docs pages | Plain HTML and CSS, no script. | `docs/` |
 | Theme | Colours, type, spacing and motion for the page and the docs. The light and dark switch is plain CSS, so nothing is stored. | `docs/theme.css` |
 | Diagrams | The pictures in this README. Each `.drawio` file opens in draw.io, with an `.svg` of the same drawing next to it. | `docs/diagrams/` |
-| Sample sagas | Six broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
+| Sample sagas | Seven broken sagas and a fixed version of each. The build puts them inside the page. | `samples/` |
 | Build script | Bundles the engine, the command line and the page with esbuild, and copies the docs next to the page. | `build.mjs` |
 | GitHub Actions workflow | Type check, tests, sample checks, then publishing `dist/site` to GitHub Pages on a push to `main`. | `.github/workflows/ci.yml` |
 | GitHub Pages | Outside the project. Serves the built files. It never receives a saga. | not in this repository |
@@ -401,6 +402,8 @@ Which settings to reach for:
 | A service ignores a request it has already handled | `idempotent: true`, and `undoIdempotent: true` for its undo |
 | Messages are saved in the same transaction as the change | `outbox: true` |
 | A step that only works if there is enough stock or money | `requires: stock.free >= 1` |
+| A service may be slower than the caller waits | `takes` and `waits` on the step |
+| The customer must hear within some time | `timeLimit:` and a rule on `saga.seconds` |
 | Something must never happen, not even for a moment | `check: always` on the rule |
 | Another process uses the same data at the same time | An `other:` saga, with `turns: step` when both can be half done |
 | Someone handles the dead-letter queue | `deadLetters: replay` |
@@ -532,6 +535,22 @@ other:
 
 Rules can read `other.outcome`, which has the same values as `saga.outcome`.
 
+### Time
+
+Failures are not the only way to lose an answer. A service that is slower than its caller is willing to wait does the work and is not heard. `samples/slow.yaml` breaks that way with no failure at all.
+
+| Key | Where | Default | Meaning, in seconds |
+| --- | --- | --- | --- |
+| `takes` | step | `1` | How long the service needs, for the step and for its undo. A repeat it recognises by its key is answered at once. |
+| `waits` | step | `10` | How long the orchestrator waits before it gives up a try. In a choreography: how long before the queue delivers an unconfirmed message again. |
+| `pause` | step | `0` | How long to wait between two tries. |
+| `outboxTakes` | step | `0` | How much later an answer arrives when it has to come from the outbox. |
+| `timeLimit` | file | none | When the time is up, no new step starts, retries stop, and the saga is undone. |
+
+Undos have no time limit, and neither has a step with `onTimeout: wait`. In a choreography `timeLimit` is a watchdog: when nobody has heard how the saga ended, it asks every service to undo its step, up to three times. Some steps may never have run, so their undo needs `undoIdempotent`.
+
+Rules can read `saga.seconds` and `other.seconds`, such as `saga.seconds <= 120`, which finds the slowest combination of failures. Reports show seconds only when the file says something about time.
+
 ### Rules
 
 A rule has an `id`, a `then` condition and an optional `when` condition. It is checked when the saga has ended. With `check: always` it is also checked on the starting data and after every commit:
@@ -594,13 +613,12 @@ Nothing here talks to a real queue, database or payment service. The services, t
 What the model leaves out in this version:
 
 - More than two sagas at once, and two copies of the same saga unless you write the second one under `other:`.
-- Choreographies that branch. Each event has one listener, the next service. The second saga is always orchestrated. There is no watchdog that notices a saga that has gone quiet.
+- Choreographies that branch. Each event has one listener, the next service. The second saga is always orchestrated.
 - Orchestrator crashes at other moments. The crash modelled is the one between getting an answer and logging it. With `resume` it has the same effect on the data as `duplicate`. A crash before a message is sent changes nothing in this model, and a log that is itself lost or damaged is not modelled.
-- Steps in parallel, branches and time limits measured in seconds.
+- Steps in parallel and branches.
+- Time as a cause of a particular order. Seconds are counted, and a delayed message still arrives at one of the two moments listed above.
 - Failures during a dead-letter replay. The replay is assumed to get an answer.
 - Every possible delay. A late message arrives at one of the two moments listed above.
-
-An outbox answer is assumed to arrive before the orchestrator gives up.
 
 ## Decisions made for the owner to confirm
 
@@ -616,6 +634,8 @@ These were product choices made while building the orchestrator crash and the se
 | Keys without effect | Refused, such as `onTimeout` in a choreography | The same reason as for unknown keys: a setting that does nothing should not look like a protection. |
 | Where the second saga runs when a plan does not say | After the first saga is over, before any long-delayed message arrives | It is the plain "one after the other" case, so a rule that breaks there is a problem with the rule or the steps and not with timing. |
 | Key and word names | `style`, `other:`, `turns`, `failures`, `other.outcome`, `requires`, `check: always`, and `other-starts` and `other-step` in a plan | Short and plain. `other` stays a legal service name in files without an `other:` saga. |
+| Time values when a file says nothing | `takes: 1`, `waits: 10`, `pause: 0`, no limit | Every service then answers in time, so older files keep their meaning. |
+| What the watchdog undoes | Every step, whether or not it ran | A watchdog that lost track of the saga cannot know which steps ran. The other option is a watchdog that reads every event. |
 | What `requires` may read | Only fields of the step's own service | A service cannot check another service's database in one commit. |
 | Keys allowed in the other saga's steps | `id`, `service`, `do`, `undo`, `requires`, and all of them with `failures: true` | Retry and idempotency settings have no effect as long as its messages cannot fail. |
 | Name of the saved file | The saga's `name` in lower case with dashes, ending in `.yaml`; `saga.yaml` when there is no name | Nothing is stored by the page. The browser's own download does the saving. |
@@ -634,7 +654,7 @@ These were product choices made while building the orchestrator crash and the se
 | `src/engine/` | The simulator, the search, the fix suggestions and the file format. No page or Node code. |
 | `src/cli.ts` | The command line. |
 | `src/web/` | The page: playback, sequence diagram and links. |
-| `samples/` | Six broken sagas and a fixed version of each. |
+| `samples/` | Seven broken sagas and a fixed version of each. |
 | `test/` | Tests, run with Node's own test runner. |
 | `docs/` | The docs pages, plain HTML and CSS. The build copies them next to the page. |
 | `build.mjs` | Builds `dist/engine.js`, `dist/cli.js` and `dist/site/`. |

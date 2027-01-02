@@ -1,0 +1,42 @@
+# The same rental. The shop waits long enough, the charge has a key, there are fewer
+# tries, and the saga gives up early enough to tell the rider within two minutes.
+name: Rent a bike from a slow bank, fixed
+
+services:
+  bikes: { out: 0 }
+  bank:  { charged: 0 }
+
+deadLetters: replay
+timeLimit: 45
+
+steps:
+  - id: reserve-bike
+    service: bikes
+    do: out += 1
+    undo: out -= 1
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+    undoRetries: 1
+
+  - id: charge-rider
+    service: bank
+    do: charged += 12
+    undo: charged -= 12
+    idempotent: true
+    undoIdempotent: true
+    onTimeout: undo-too
+    takes: 15
+    waits: 16
+    pause: 5
+    retries: 1
+    undoRetries: 1
+
+rules:
+  - id: charged-once
+    then: bank.charged <= 12
+  - id: paid-means-bike
+    when: bank.charged > 0
+    then: bikes.out == 1
+  - id: answer-within-two-minutes
+    then: saga.seconds <= 120

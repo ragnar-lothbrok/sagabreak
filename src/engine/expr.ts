@@ -7,7 +7,7 @@ interface Node { type: Type; eval: (s: State) => Value; word?: string; key?: str
 const TOKEN = /\s*(?:(\d+(?:\.\d+)?)|"([^"]*)"|'([^']*)'|([A-Za-z]\w*(?:\.[A-Za-z]\w*)?)|(==|!=|<=|>=|<|>|\+|-|\(|\)))/y;
 const OUTCOMES = ['completed', 'rolled_back', 'stuck'];
 
-export function compile(text: string, initial: State, outcomes: string[] = ['saga.outcome']): { reads: string[]; test: (s: State) => boolean } {
+export function compile(text: string, initial: State, outcomes: string[] = ['saga.outcome'], seconds: string[] = []): { reads: string[]; test: (s: State) => boolean } {
   type Tok = { kind: 'num' | 'str' | 'word' | 'op' | 'end'; text: string };
   const toks: Tok[] = [];
   const fail = (why: string): never => { throw new SagaError(`Cannot read the condition "${text}": ${why}`); };
@@ -100,6 +100,8 @@ export function compile(text: string, initial: State, outcomes: string[] = ['sag
       if (t.text === 'other.outcome' && !outcomes.includes(t.text)) return fail('other.outcome can only be used in rules that are checked at the end, and only when the file has an "other" saga');
       if (t.text === 'saga.outcome' && !outcomes.includes(t.text)) return fail('saga.outcome can only be used in rules that are checked at the end');
       if (outcomes.includes(t.text)) return { type: 'string', eval: (s) => s.get(t.text)!, key: t.text };
+      if (seconds.includes(t.text)) return { type: 'number', eval: (s) => s.get(t.text)!, key: t.text };
+      if (/^(saga|other)\.seconds$/.test(t.text) && !initial.has(t.text)) return fail(`${t.text} can only be used in rules that are checked at the end${t.text.startsWith('other') ? ', and only when the file has an "other" saga' : ''}`);
       const v = initial.get(t.text);
       if (v === undefined) return fail(`there is no "${t.text}" in services`);
       return { type: typeof v as Type, eval: (s) => s.get(t.text)!, key: t.text };

@@ -113,6 +113,19 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 <p>With <code>style: choreography</code> there is no orchestrator. Each service starts when it hears the event of the service before it. A refusal travels back the same way, and each earlier service undoes its own step. A message that was not confirmed is delivered again, up to <code>retries</code> more times. Nobody waits for an answer, so a lost event ends the saga as stuck unless the step has an <code>outbox</code>.</p>
 <p><code>onTimeout</code> is refused in the steps of a choreography, and <code>orchestrator-crash</code> is never tried.</p>
 
+<h2 id="time">Time</h2>
+<p>Failures are not the only way to lose an answer. A service that is slower than its caller is willing to wait does the work and is not heard. Write times in seconds, whole or not:</p>
+<div class="scroll"><table>
+<tr><th>Key</th><th>Where</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>takes</code></td><td>step</td><td>1</td><td>How long the service needs, for the step and for its undo. A repeat that the service recognises by its key is answered at once.</td></tr>
+<tr><td><code>waits</code></td><td>step</td><td>10</td><td>How long the orchestrator waits before it gives up a try. In a choreography: how long the queue waits for a confirmation before it delivers the message again.</td></tr>
+<tr><td><code>pause</code></td><td>step</td><td>0</td><td>How long to wait between two tries.</td></tr>
+<tr><td><code>outboxTakes</code></td><td>step</td><td>0</td><td>How much later an answer arrives when it has to come from the outbox. Needs <code>outbox: true</code>.</td></tr>
+<tr><td><code>timeLimit</code></td><td>file</td><td>none</td><td>When this many seconds have passed, the orchestrator starts no new step, stops retrying and undoes what is done. Undos have no limit, and neither has a step with <code>onTimeout: wait</code>.</td></tr>
+</table></div>
+<p>In a choreography, <code>timeLimit</code> is a watchdog. When nobody has heard how the saga ended, it asks every service to undo its step, and asks again, three times in all, if an undo is not confirmed. Some of those steps may never have run, so their undo needs <code>undoIdempotent</code>. An event that is already out cannot be called back, so a step that has not run yet may still run.</p>
+<p>A rule that is checked at the end can read <code>saga.seconds</code> and <code>other.seconds</code>, for example <code>saga.seconds &lt;= 120</code>. Reports show seconds only when the file says something about time. Times are counted, not measured, and a delayed message still arrives at one of the two moments listed below.</p>
+
 <h2 id="other">A second saga</h2>
 <p><img src="diagrams/two-sagas.svg" width="1060" height="430" alt="Two travellers want the last room and the last car. Taking turns, each takes half and both give up."></p>
 <div class="scroll"><table>
@@ -160,7 +173,7 @@ limits: { maxFaults: 3, maxRuns: 60000 }</code></pre>
 </table></div>
 
 <h2>Samples</h2>
-<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has six broken sagas (an order, a trip with a flight, a wallet transfer, a transfer while the money is being spent, two travellers taking turns, and a course without an orchestrator) and a fixed version of each. All the data in them is invented.</p>
+<p>The <a href="https://github.com/ragnar-lothbrok/sagabreak/tree/main/samples">samples folder</a> has seven broken sagas (an order, a trip with a flight, a wallet transfer, a transfer while the money is being spent, two travellers taking turns, a course without an orchestrator, and a bank that is slower than the shop waits) and a fixed version of each. All the data in them is invented.</p>
 </main>
 <footer>sagabreak is open source under the MIT licence. It checks the model you describe, within the limits explored. No failure found is not proof.</footer>
 </body>

@@ -3,7 +3,7 @@ import { editSaga, type Edit } from './format.ts';
 import { simulate } from './simulate.ts';
 import type { PlannedFault, Saga, Step } from './types.ts';
 
-export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log';
+export type Pattern = 'idempotency key' | 'outbox' | 'retry' | 'undo after a timeout' | 'reorder' | 'durable log' | 'longer wait' | 'watchdog';
 export interface Fix {
   pattern: Pattern;
   title: string;
@@ -63,6 +63,12 @@ function forSteps(saga: Saga, steps: Step[], orchestrated: boolean): Fix[] {
         ...replay,
       ],
     });
+    const needs = s.takes + (s.outbox ? s.outboxTakes : 0);
+    if (needs > s.waits) out.push({
+      pattern: 'longer wait', title: `Wait ${needs} seconds for ${step} instead of ${s.waits}`,
+      why: `${s.service} needs ${needs} seconds, so ${orchestrated ? 'the orchestrator gives up' : 'the queue delivers the message again'} while the work is still going on.`,
+      edits: [{ set: 'step', step, key: 'waits', value: needs }],
+    });
     if (!s.outbox) out.push({
       pattern: 'outbox', title: `Send the ${reply} of ${step} through an outbox`,
       why: `${s.service} saves its ${reply} in the same commit as the change, so a crash or a lost message cannot swallow it.`,
@@ -109,6 +115,15 @@ function forFile(saga: Saga): Fix[] {
     why: 'The orchestrator writes each message and each answer to storage that survives a crash. After a restart it reads the log and carries on, instead of leaving the saga half done.',
     edits: [{ set: 'onOrchestratorCrash', value: 'resume' }],
   });
+  if (saga.style === 'choreography' && saga.timeLimit === null) {
+    const unsafe = saga.steps.filter((s) => s.undo && !(s.undoIdempotent && s.idempotent));
+    out.push({
+      pattern: 'watchdog', title: 'Add a watchdog that undoes a saga nobody has heard from',
+      why: `When the time limit is reached, the watchdog asks every service to undo its step. ${unsafe.length ? 'Each step needs a key for this, because some of them may not have run.' : 'The keys make this safe for steps that never ran.'} Pick a limit that suits your business.`,
+      edits: [{ set: 'timeLimit', value: Math.max(60, 3 * saga.steps.reduce((n, s) => n + (s.takes + s.waits) * (1 + s.retries), 0)) },
+        ...unsafe.flatMap((s): Edit[] => [{ set: 'step', step: s.id, key: 'idempotent', value: true }, { set: 'step', step: s.id, key: 'undoIdempotent', value: true }])],
+    });
+  }
   if (replay.length) out.push({
     pattern: 'retry', title: 'Replay the dead-letter queue',
     why: 'Someone, or a job, sends dead letters again once the service is healthy, so an undo is late but never dropped.',
@@ -145,8 +160,10 @@ export function suggestFixes(saga: Saga, plan: PlannedFault[], ruleId: string, l
     const after = explore(editSaga(saga, f.edits), l);
     return { ...f, after, clears: !after.rules.find((r) => r.id === ruleId)!.shortest };
   };
+  // A watchdog only tidies up afterwards, so changes that prevent the trouble come first.
+  const last = (f: Fix) => Number(f.pattern === 'watchdog');
   const order = (a: TestedFix, b: TestedFix) =>
-    Number(b.clears) - Number(a.clears) || brokenCount(a.after) - brokenCount(b.after) || share(a.after) - share(b.after) || a.edits.length - b.edits.length;
+    last(a) - last(b) || Number(b.clears) - Number(a.clears) || brokenCount(a.after) - brokenCount(b.after) || share(a.after) - share(b.after) || a.edits.length - b.edits.length;
   const tested = found.map((f) => rank(f, quick));
   // Leave out a bigger change when part of it already does the job.
   const has = (big: Fix, small: Fix) => big.edits.length > small.edits.length && small.edits.every((e) => big.edits.some((b) => JSON.stringify(b) === JSON.stringify(e)));

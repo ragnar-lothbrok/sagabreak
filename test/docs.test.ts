@@ -15,7 +15,7 @@ const pages = readdirSync(dir).filter((f) => f.endsWith('.html'));
 const has = (page: string, word: string) => assert.ok(read(page).includes(`<code>${word}`), `docs/${page} does not mention ${word}`);
 
 test('the file format page lists every key, failure and limit', () => {
-  for (const k of [...engine.ROOT_KEYS, ...engine.STEP_KEYS, ...engine.OTHER_KEYS, ...engine.RULE_KEYS, ...engine.OTHER_STEP_KEYS, ...engine.FAULTS, 'maxFaults', 'maxRuns', 'other.outcome']) has('format.html', k);
+  for (const k of [...engine.ROOT_KEYS, ...engine.STEP_KEYS, ...engine.OTHER_KEYS, ...engine.RULE_KEYS, ...engine.TIME_KEYS, 'saga.seconds', ...engine.OTHER_STEP_KEYS, ...engine.FAULTS, 'maxFaults', 'maxRuns', 'other.outcome']) has('format.html', k);
   for (const page of ['format.html', 'index.html']) assert.ok(read(page).includes(`${engine.FAULTS.length === 9 ? 'nine' : engine.FAULTS.length}`), `docs/${page} does not say how many failures there are`);
   const text = read('format.html');
   const L = engine.LIMITS;

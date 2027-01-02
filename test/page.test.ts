@@ -129,7 +129,7 @@ test('a choreography is drawn and worded without an orchestrator', async () => {
 test('every sample in the list opens', async () => {
   const p = await open('#sample=wallet&failures=1');
   const names = [...(p.$('sample') as HTMLSelectElement).options].map((o) => o.value).filter(Boolean);
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 14);
   for (const name of names) {
     const r = await open(`#sample=${name}&failures=1&runs=1000`);
     assert.equal(r.$('error').hidden, true, name);
